@@ -1,0 +1,118 @@
+# Configuration MailPilot
+# Copier ce fichier vers config.yaml et adapter les valeurs
+
+# Configuration mail (node12.lan)
+mail:
+  imap_host: node12.lan
+  imap_port: 993
+  imap_ssl: true
+  smtp_host: node12.lan
+  smtp_port: 587
+  smtp_tls: true
+  username: contact@danielcraft.fr
+  password: ""  # À définir dans config.yaml
+  inbox_folder: INBOX
+  sent_folder: Sent
+  processed_folder: Processed
+
+# Configuration Ollama (node15.lan)
+ollama:
+  base_url: http://node15.lan:11434
+  model: gemma-2b-chat
+  timeout: 60
+  max_tokens: 1000
+  temperature: 0.7
+
+# Configuration OSINT
+osint:
+  enabled: true
+  tools_path: /usr/local/bin
+  # Outils disponibles (installés via install_osint_tools_trixie.sh)
+  tools:
+    - theharvester
+    - sherlock
+    - maigret
+    - holehe
+    - socialscan
+  timeout: 30
+
+# Configuration danielcraft (contenu marketing depuis danielcraft.fr)
+danielcraft:
+  enabled: true
+  base_url: https://danielcraft.fr
+  # Pages à utiliser comme contexte
+  pages:
+    - index
+    - processus
+  # Sections à extraire
+  sections:
+    - services
+    - portfolio
+    - about
+  timeout: 10  # Timeout en secondes pour les requêtes HTTP
+  cache_ttl: 3600  # Durée de vie du cache en secondes (1 heure)
+
+# Configuration templates emails
+templates:
+  default_template: commercial_response
+  templates_path: app/email_templates
+  # Templates disponibles
+  available:
+    - commercial_response
+    - devis_request
+    - follow_up
+    - thank_you
+
+# Configuration application
+app:
+  host: 0.0.0.0
+  port: 5000
+  debug: false
+  secret_key: ""  # À générer avec secrets.token_hex(16)
+
+# Configuration Celery
+celery:
+  broker_url: redis://localhost:6379/0  # Ou redis://node13.lan:6379/4 pour Redis distant
+  result_backend: redis://localhost:6379/0  # Ou redis://node13.lan:6379/4 pour Redis distant
+  task_serializer: json
+  result_serializer: json
+  accept_content: ["json"]
+  timezone: Europe/Paris
+  enable_utc: true
+
+# Configuration base de données
+database:
+  url: sqlite:///mailpilot.db
+  # Pour PostgreSQL en production :
+  # url: postgresql://user:password@localhost/mailpilot
+
+# Configuration logging
+logging:
+  level: INFO
+  file: logs/mailpilot.log
+  max_bytes: 10485760  # 10MB
+  backup_count: 5
+
+# Règles de traitement
+rules:
+  # Emails à traiter automatiquement
+  auto_reply:
+    enabled: true
+    # Domaines à traiter
+    domains:
+      - danielcraft.fr
+    # Sujets à traiter (regex)
+    subject_patterns:
+      - ".*devis.*"
+      - ".*contact.*"
+      - ".*projet.*"
+    # Expéditeurs à ignorer
+    ignore_senders:
+      - noreply@
+      - no-reply@
+  
+  # Délai avant réponse automatique (secondes)
+  reply_delay: 60
+  
+  # Nombre max de réponses automatiques par thread
+  max_auto_replies_per_thread: 3

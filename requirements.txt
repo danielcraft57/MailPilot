@@ -1,0 +1,43 @@
+# MailPilot - Dépendances Python
+
+# Framework web
+Flask==3.0.0
+Flask-SocketIO==5.3.6
+python-socketio==5.10.0
+
+# Celery pour tâches asynchrones
+celery==5.3.4
+redis==5.0.1
+
+# Email
+email-validator>=2.2.0  # Version 2.1.0 a été retirée de PyPI
+
+# IA / Ollama
+requests==2.31.0
+
+# OSINT (intégration outils système)
+# Les outils sont installés séparément via install_osint_tools_trixie.sh
+
+# Base de données
+SQLAlchemy>=2.0.35  # Version compatible Python 3.13
+
+# Configuration
+PyYAML==6.0.1
+python-dotenv==1.0.0
+
+# Utilitaires
+loguru==0.7.2
+
+# Parsing HTML/email
+beautifulsoup4==4.12.2
+# lxml est optionnel - BeautifulSoup fonctionne avec html.parser natif
+# Sur Linux/Mac, lxml peut être installé facilement :
+#   pip install lxml
+# Sur Windows, utiliser une version précompilée ou installer Visual C++ Build Tools
+
+# Threading et async
+# gevent et gevent-websocket ne sont PAS nécessaires
+# Flask-SocketIO fonctionne en mode 'threading' sur tous les systèmes
+# Pour Linux/Mac avec eventlet (optionnel, meilleures performances) :
+#   pip install eventlet
+#   puis changer async_mode='eventlet' dans app.py

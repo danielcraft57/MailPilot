@@ -1,0 +1,112 @@
+# Configuration MailPilot - Production
+# Pour utilisation sur node15.lan
+
+# Environnement
+environment: production
+
+# Configuration mail (node12.lan)
+mail:
+  imap_host: node12.lan
+  imap_port: 993
+  imap_ssl: true
+  smtp_host: node12.lan
+  smtp_port: 587
+  smtp_tls: true
+  username: contact@danielcraft.fr
+  password: ""  # À définir dans config.yaml (copié depuis config.prod.yaml)
+  inbox_folder: INBOX
+  sent_folder: Sent
+  processed_folder: Processed
+
+# Configuration Ollama (node15.lan)
+ollama:
+  base_url: http://node15.lan:11434
+  model: gemma-2b-chat
+  timeout: 60
+  max_tokens: 1000
+  temperature: 0.7
+
+# Configuration OSINT (Linux natif en prod)
+osint:
+  enabled: true
+  use_wsl: false  # Pas de WSL en production
+  tools_path: /usr/local/bin  # Chemin Linux natif
+  # Outils disponibles (installés via install_osint_tools_trixie.sh)
+  tools:
+    - theharvester
+    - sherlock
+    - maigret
+    - holehe
+    - socialscan
+  timeout: 30
+
+# Configuration danielcraft (contenu marketing depuis danielcraft.fr)
+danielcraft:
+  enabled: true
+  base_url: https://danielcraft.fr
+  pages:
+    - index
+    - processus
+  sections:
+    - services
+    - portfolio
+    - about
+  timeout: 10  # Timeout en secondes pour les requêtes HTTP
+  cache_ttl: 3600  # Durée de vie du cache en secondes (1 heure)
+
+# Configuration templates emails
+templates:
+  default_template: commercial_response
+  templates_path: app/email_templates
+  available:
+    - commercial_response
+    - devis_request
+    - follow_up
+    - thank_you
+
+# Configuration application
+app:
+  host: 0.0.0.0  # Écouter sur toutes les interfaces
+  port: 5000
+  debug: false  # Debug désactivé en prod
+  secret_key: ""  # À générer avec secrets.token_hex(16)
+
+# Configuration Celery
+celery:
+  broker_url: redis://localhost:6379/0
+  result_backend: redis://localhost:6379/0
+  task_serializer: json
+  result_serializer: json
+  accept_content: ["json"]
+  timezone: Europe/Paris
+  enable_utc: true
+
+# Configuration base de données (PostgreSQL en prod)
+database:
+  url: postgresql://mailpilot:password@localhost:5432/mailpilot
+  # Remplacez 'password' par le mot de passe réel
+  # Créer la base : sudo -u postgres createdb mailpilot
+  # Créer l'utilisateur : sudo -u postgres createuser -P mailpilot
+
+# Configuration logging
+logging:
+  level: INFO  # Logs normaux en prod
+  file: /var/log/mailpilot/mailpilot.log
+  max_bytes: 10485760  # 10MB
+  backup_count: 10  # Plus de backups en prod
+
+# Règles de traitement
+rules:
+  auto_reply:
+    enabled: true
+    domains:
+      - danielcraft.fr
+    subject_patterns:
+      - ".*devis.*"
+      - ".*contact.*"
+      - ".*projet.*"
+    ignore_senders:
+      - noreply@
+      - no-reply@
+  reply_delay: 60
+  max_auto_replies_per_thread: 3

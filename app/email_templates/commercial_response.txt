@@ -1,0 +1,14 @@
+Bonjour {{ sender_name|default('') }},
+
+Merci pour votre message concernant {{ email_subject|default('votre demande') }}.
+
+{{ response_body }}
+
+N'hésitez pas à me contacter si vous avez des questions supplémentaires.
+
+Cordialement,
+Loïc DANIEL
+Développeur Full-Stack TypeScript
+danielcraft.fr
+contact@danielcraft.fr
+03 87 78 09 16

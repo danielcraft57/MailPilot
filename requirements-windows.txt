@@ -1,0 +1,39 @@
+# MailPilot - Dépendances Windows (sans gevent)
+# Version optimisée pour Windows sans compilation Cython
+
+# Framework web
+Flask==3.0.0
+Flask-SocketIO==5.3.6
+python-socketio==5.10.0
+
+# Celery pour tâches asynchrones
+celery==5.3.4
+redis==5.0.1
+
+# Email
+email-validator>=2.2.0  # Version 2.1.0 a été retirée de PyPI
+
+# IA / Ollama
+requests==2.31.0
+# requests est utilisé pour récupérer le contenu depuis danielcraft.fr
+
+# Base de données
+SQLAlchemy>=2.0.35  # Version compatible Python 3.13
+
+# Configuration
+PyYAML==6.0.1
+python-dotenv==1.0.0
+
+# Utilitaires
+loguru==0.7.2
+
+# Parsing HTML/email
+beautifulsoup4==4.12.2
+# lxml est optionnel - BeautifulSoup fonctionne avec html.parser natif
+# Pour installer lxml (nécessite Visual C++ Build Tools) :
+#   pip install lxml
+# Ou utiliser une version précompilée :
+#   pip install --only-binary=lxml lxml
+
+# Note: gevent et gevent-websocket ne sont pas nécessaires
+# Flask-SocketIO fonctionne en mode 'threading' sur Windows

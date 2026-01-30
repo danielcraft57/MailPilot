@@ -1,0 +1,38 @@
+# MailPilot - Dépendances Linux/Mac (avec eventlet optionnel)
+# Version pour Linux/Mac avec support eventlet pour meilleures performances
+
+# Framework web
+Flask==3.0.0
+Flask-SocketIO==5.3.6
+python-socketio==5.10.0
+
+# Celery pour tâches asynchrones
+celery==5.3.4
+redis==5.0.1
+
+# Email
+email-validator>=2.2.0  # Version 2.1.0 a été retirée de PyPI
+
+# IA / Ollama
+requests==2.31.0
+
+# Base de données
+SQLAlchemy>=2.0.35  # Version compatible Python 3.13
+
+# Configuration
+PyYAML==6.0.1
+python-dotenv==1.0.0
+
+# Utilitaires
+loguru==0.7.2
+
+# Parsing HTML/email
+beautifulsoup4==4.12.2
+lxml==4.9.3
+
+# Threading et async (optionnel, pour meilleures performances)
+# Décommenter pour utiliser eventlet au lieu de threading
+# eventlet==0.33.3
+
+# Note: gevent peut être installé mais n'est pas recommandé
+# Flask-SocketIO fonctionne mieux avec eventlet ou threading

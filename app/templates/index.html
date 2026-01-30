@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MailPilot - Assistant Email Intelligent</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</head>
+<body>
+    <div class="layout">
+        <aside class="sidebar">
+            <div>
+                <h1>MailPilot</h1>
+                <small>Assistant email intelligent</small>
+            </div>
+            <nav class="nav">
+                <button class="nav-button nav-button-outline" id="btn-new-message" type="button" title="Nouveau message">
+                    <i class="fa-solid fa-pen-to-square nav-icon"></i>
+                    <span>Nouveau message</span>
+                </button>
+                <button class="nav-button active" data-page="inbox">
+                    <i class="fa-solid fa-inbox nav-icon"></i>
+                    <span>Boîte de réception</span>
+                </button>
+                <button class="nav-button" data-page="sent">
+                    <i class="fa-solid fa-paper-plane nav-icon"></i>
+                    <span>Envoyés</span>
+                </button>
+                <button class="nav-button" data-page="spam">
+                    <i class="fa-solid fa-circle-exclamation nav-icon"></i>
+                    <span>Spams</span>
+                </button>
+                <button class="nav-button" data-page="trash">
+                    <i class="fa-solid fa-trash nav-icon"></i>
+                    <span>Corbeille</span>
+                </button>
+                <button class="nav-button" data-page="stats">
+                    <i class="fa-solid fa-chart-line nav-icon"></i>
+                    <span>Statistiques</span>
+                </button>
+                <button class="nav-button" data-page="contacts">
+                    <i class="fa-solid fa-address-book nav-icon"></i>
+                    <span>Contacts</span>
+                </button>
+                <button class="nav-button" data-page="osint">
+                    <i class="fa-solid fa-user-secret nav-icon"></i>
+                    <span>OSINT email</span>
+                </button>
+                <button class="nav-button" data-page="settings">
+                    <i class="fa-solid fa-gear nav-icon"></i>
+                    <span>Paramètres</span>
+                </button>
+            </nav>
+            <div class="sidebar-footer">
+                <button id="theme-toggle" class="btn-ghost">Mode sombre</button>
+                <div class="status-pill">
+                    <span id="status-dot" class="status-dot"></span>
+                    <span id="status-text">Déconnecté</span>
+                </div>
+            </div>
+        </aside>
+        <main class="main">
+            <section id="page-inbox" class="page active">
+                <header class="page-header-block">
+                    <h2 class="page-title-large">Boîte de réception</h2>
+                    <div class="inbox-toolbar-row">
+                        <div class="inbox-header-left">
+                            <label class="checkbox">
+                                <input type="checkbox" id="select-all-emails">
+                                <span class="checkbox-box">
+                                </span>
+                            </label>
+                            <div class="bulk-actions">
+                                <button class="icon-btn icon-btn-lg" data-bulk="read" title="Marquer comme lus">
+                                    <i class="fa-solid fa-envelope-open"></i>
+                                </button>
+                                <button class="icon-btn icon-btn-lg" data-bulk="unread" title="Marquer comme non lus">
+                                    <i class="fa-solid fa-envelope"></i>
+                                </button>
+                                <button class="icon-btn icon-btn-lg" data-bulk="archive" title="Archiver">
+                                    <i class="fa-solid fa-box-archive"></i>
+                                </button>
+                                <button class="icon-btn icon-btn-lg" data-bulk="delete" title="Supprimer">
+                                    <i class="fa-solid fa-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="inbox-search-bar">
+                            <i class="fa-solid fa-magnifying-glass inbox-search-icon"></i>
+                            <input id="search-input" type="text" placeholder="Rechercher dans les emails" autocomplete="off">
+                        </div>
+                        <div class="inbox-toolbar-actions">
+                            <button class="btn" id="refresh-emails" title="Recharger">
+                                <i class="fa-solid fa-rotate-right"></i>
+                            </button>
+                        </div>
+                    </div>
+                </header>
+                <div class="inbox-surface">
+                    <div id="email-list" class="email-list">
+                        <p style="color: #6b7280; text-align: center; padding: 20px;">
+                            Aucun email pour le moment
+                        </p>
+                    </div>
+                </div>
+            </section>
+            
+            <section id="page-stats" class="page">
+                <header class="page-header-block">
+                    <h2 class="page-title-large">Statistiques</h2>
+                </header>
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-label">Emails totaux</div>
+                        <div id="stat-total-emails" class="stat-value">–</div>
+                        <div class="stat-sub" id="stat-total-emails-sub"></div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Conversations actives</div>
+                        <div id="stat-conversations" class="stat-value">–</div>
+                        <div class="stat-sub" id="stat-conversations-sub"></div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Réponses en attente de validation</div>
+                        <div id="stat-pending-responses" class="stat-value">–</div>
+                        <div class="stat-sub" id="stat-pending-responses-sub"></div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="page-contacts" class="page">
+                <header class="page-header-block">
+                    <h2 class="page-title-large">Contacts</h2>
+                    <div class="contacts-search-row">
+                        <div class="contacts-search-bar">
+                            <i class="fa-solid fa-magnifying-glass contacts-search-icon"></i>
+                            <input id="contacts-search" type="text" placeholder="Rechercher par email, nom, entreprise, notes..." autocomplete="off">
+                        </div>
+                        <button type="button" class="btn primary-btn" id="contacts-export-vcf" title="Exporter en vCard (CardDAV)">
+                            <i class="fa-solid fa-download"></i>
+                            Exporter .vcf
+                        </button>
+                    </div>
+                </header>
+                <div class="contacts-surface">
+                    <div id="contacts-list" class="contacts-list">
+                        <p class="contacts-empty">Chargement...</p>
+                    </div>
+                </div>
+            </section>
+            
+            <section id="page-sent" class="page">
+                <header class="page-header-block">
+                    <h2 class="page-title-large">Envoyés</h2>
+                    <div class="inbox-toolbar-row">
+                        <div class="inbox-header-left">
+                            <label class="checkbox">
+                                <input type="checkbox" id="select-all-sent">
+                                <span class="checkbox-box">
+                                </span>
+                            </label>
+                            <div class="bulk-actions">
+                                <button class="icon-btn icon-btn-lg" id="sent-mark-read" title="Marquer comme lus">
+                                    <i class="fa-solid fa-envelope-open"></i>
+                                </button>
+                                <button class="icon-btn icon-btn-lg" id="sent-mark-unread" title="Marquer comme non lus">
+                                    <i class="fa-solid fa-envelope"></i>
+                                </button>
+                                <button class="icon-btn icon-btn-lg" id="sent-archive" title="Archiver">
+                                    <i class="fa-solid fa-box-archive"></i>
+                                </button>
+                                <button class="icon-btn icon-btn-lg" id="sent-delete" title="Supprimer">
+                                    <i class="fa-solid fa-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="inbox-search-bar">
+                            <i class="fa-solid fa-magnifying-glass inbox-search-icon"></i>
+                            <input id="search-sent-input" type="text" placeholder="Rechercher dans les emails envoyés" autocomplete="off">
+                        </div>
+                        <div class="inbox-toolbar-actions">
+                            <button class="btn" id="refresh-sent" title="Recharger">
+                                <i class="fa-solid fa-rotate-right"></i>
+                            </button>
+                        </div>
+                    </div>
+                </header>
+                <div class="inbox-surface">
+                    <div id="sent-list" class="email-list">
+                        <p style="color: #6b7280; text-align: center; padding: 20px;">
+                            Aucun email envoyé pour le moment
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="page-osint" class="page">
+                <header class="page-header-block">
+                    <h2 class="page-title-large">OSINT email</h2>
+                    <form id="osint-form" class="osint-header-form">
+                        <div class="osint-toolbar-row">
+                            <div class="osint-search-bar">
+                                <i class="fa-solid fa-envelope osint-search-icon"></i>
+                                <input type="email" id="osint-email" placeholder="email@domaine.tld" required autocomplete="off">
+                            </div>
+                            <button type="submit" class="btn primary-btn" id="osint-submit">
+                                <i class="fa-solid fa-magnifying-glass"></i>
+                                Analyser
+                            </button>
+                        </div>
+                    </form>
+                </header>
+                <div class="osint-surface">
+                    <div id="osint-result" class="osint-result">
+                        Saisis une adresse email ci-dessus pour lancer une analyse OSINT (Kali/WSL).
+                    </div>
+                </div>
+            </section>
+
+            <section id="page-spam" class="page">
+                <header class="page-header-block">
+                    <h2 class="page-title-large">Spams</h2>
+                    <div class="inbox-toolbar-row">
+                        <div class="inbox-header-left">
+                            <label class="checkbox">
+                                <input type="checkbox" id="select-all-spam">
+                                <span class="checkbox-box">
+                                </span>
+                            </label>
+                            <div class="bulk-actions">
+                                <button class="icon-btn icon-btn-lg" data-bulk="read" title="Marquer comme lus">
+                                    <i class="fa-solid fa-envelope-open"></i>
+                                </button>
+                                <button class="icon-btn icon-btn-lg" data-bulk="unread" title="Marquer comme non lus">
+                                    <i class="fa-solid fa-envelope"></i>
+                                </button>
+                                <button class="icon-btn icon-btn-lg" data-bulk="archive" title="Archiver">
+                                    <i class="fa-solid fa-box-archive"></i>
+                                </button>
+                                <button class="icon-btn icon-btn-lg" data-bulk="delete" title="Supprimer">
+                                    <i class="fa-solid fa-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="inbox-search-bar">
+                            <i class="fa-solid fa-magnifying-glass inbox-search-icon"></i>
+                            <input id="search-spam-input" type="text" placeholder="Rechercher dans les spams" autocomplete="off">
+                        </div>
+                        <div class="inbox-toolbar-actions">
+                            <button class="btn" id="refresh-spam" title="Recharger">
+                                <i class="fa-solid fa-rotate-right"></i>
+                            </button>
+                        </div>
+                    </div>
+                </header>
+                <div class="inbox-surface">
+                    <div id="spam-list" class="email-list">
+                        <p style="color: #6b7280; text-align: center; padding: 20px;">
+                            Aucun spam pour le moment
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="page-trash" class="page">
+                <header class="page-header-block">
+                    <h2 class="page-title-large">Corbeille</h2>
+                    <div class="inbox-toolbar-row">
+                        <div class="inbox-header-left">
+                            <label class="checkbox">
+                                <input type="checkbox" id="select-all-trash">
+                                <span class="checkbox-box">
+                                </span>
+                            </label>
+                            <div class="bulk-actions">
+                                <button class="icon-btn icon-btn-lg" data-bulk="read" title="Marquer comme lus">
+                                    <i class="fa-solid fa-envelope-open"></i>
+                                </button>
+                                <button class="icon-btn icon-btn-lg" data-bulk="unread" title="Marquer comme non lus">
+                                    <i class="fa-solid fa-envelope"></i>
+                                </button>
+                                <button class="icon-btn icon-btn-lg" data-bulk="archive" title="Archiver">
+                                    <i class="fa-solid fa-box-archive"></i>
+                                </button>
+                                <button class="icon-btn icon-btn-lg" data-bulk="delete" title="Supprimer">
+                                    <i class="fa-solid fa-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="inbox-search-bar">
+                            <i class="fa-solid fa-magnifying-glass inbox-search-icon"></i>
+                            <input id="search-trash-input" type="text" placeholder="Rechercher dans la corbeille" autocomplete="off">
+                        </div>
+                        <div class="inbox-toolbar-actions">
+                            <button class="btn" id="refresh-trash" title="Recharger">
+                                <i class="fa-solid fa-rotate-right"></i>
+                            </button>
+                        </div>
+                    </div>
+                </header>
+                <div class="inbox-surface">
+                    <div id="trash-list" class="email-list">
+                        <p style="color: #6b7280; text-align: center; padding: 20px;">
+                            Aucun email dans la corbeille pour le moment
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="page-settings" class="page">
+                <header class="page-header-block">
+                    <h2 class="page-title-large">Paramètres</h2>
+                </header>
+                <div class="settings-surface">
+                    <section class="settings-section card">
+                        <h3 class="settings-section-title">Apparence</h3>
+                        <form class="settings-form">
+                            <div class="form-group">
+                                <label class="form-label">Thème</label>
+                                <p class="form-hint">Utilise le bouton « Mode sombre » dans la barre latérale. Le choix est sauvegardé dans le navigateur.</p>
+                                <div class="settings-theme-row">
+                                    <span class="settings-theme-value" id="settings-theme-display">–</span>
+                                </div>
+                            </div>
+                        </form>
+                    </section>
+                    <section class="settings-section card">
+                        <h3 class="settings-section-title">Règles d'auto-réponse</h3>
+                        <form class="settings-form">
+                            <div class="form-group">
+                                <label class="form-label">Fichier de configuration</label>
+                                <p class="form-hint">Les règles sont définies dans <code>config/config.yaml</code> (section <code>rules.auto_reply</code>).</p>
+                                <div class="settings-field">
+                                    <input type="text" class="form-input settings-input-readonly" value="config/config.yaml" readonly>
+                                </div>
+                                <p class="form-hint form-hint-secondary">Options : <code>mode</code>, <code>reply_delay</code>, etc.</p>
+                            </div>
+                        </form>
+                    </section>
+                    <section class="settings-section card">
+                        <h3 class="settings-section-title">OSINT</h3>
+                        <form class="settings-form">
+                            <div class="form-group">
+                                <label class="form-label">Environnement</label>
+                                <p class="form-hint">Les outils OSINT sont configurés via la section <code>osint</code> dans <code>config.yaml</code> (WSL Kali ou Raspbian).</p>
+                                <div class="settings-field">
+                                    <input type="text" class="form-input settings-input-readonly" value="config.yaml → osint" readonly>
+                                </div>
+                            </div>
+                        </form>
+                    </section>
+                </div>
+            </section>
+        </main>
+    </div>
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- Modale Nouveau message -->
+    <div id="modal-new-message" class="modal" aria-hidden="true">
+        <div class="modal-backdrop" data-action="close-new-message-modal"></div>
+        <div class="modal-content modal-new-message-content">
+            <div class="modal-header">
+                <h2 class="modal-title">Nouveau message</h2>
+                <button type="button" class="modal-close" data-action="close-new-message-modal" title="Fermer">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <form id="form-new-message" class="modal-form">
+                <div class="form-group">
+                    <label for="new-msg-to">À</label>
+                    <input type="text" id="new-msg-to" name="to" placeholder="destinataire@exemple.com" required autocomplete="email">
+                </div>
+                <div class="form-row form-row-toggle">
+                    <button type="button" class="link-btn" id="toggle-cc" data-target="cc">Ajouter Cc</button>
+                    <button type="button" class="link-btn" id="toggle-bcc" data-target="bcc">Ajouter Bcc</button>
+                </div>
+                <div class="form-group form-group-cc" id="group-cc" hidden>
+                    <label for="new-msg-cc">Cc</label>
+                    <input type="text" id="new-msg-cc" name="cc" placeholder="copie@exemple.com" autocomplete="email">
+                </div>
+                <div class="form-group form-group-bcc" id="group-bcc" hidden>
+                    <label for="new-msg-bcc">Bcc</label>
+                    <input type="text" id="new-msg-bcc" name="bcc" placeholder="copie.cachee@exemple.com" autocomplete="email">
+                </div>
+                <div class="form-group">
+                    <label for="new-msg-subject">Objet</label>
+                    <input type="text" id="new-msg-subject" name="subject" placeholder="Objet du message">
+                </div>
+                <div class="form-group">
+                    <label for="new-msg-body">Message</label>
+                    <textarea id="new-msg-body" name="body" rows="10" placeholder="Écrivez votre message..." required></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-ghost" data-action="close-new-message-modal">Annuler</button>
+                    <button type="submit" class="primary-btn" id="new-msg-send">
+                        <i class="fa-solid fa-paper-plane"></i>
+                        Envoyer
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modale Édition contact -->
+    <div id="modal-edit-contact" class="modal" aria-hidden="true">
+        <div class="modal-backdrop" data-action="close-edit-contact-modal"></div>
+        <div class="modal-content modal-new-message-content">
+            <div class="modal-header">
+                <h2 class="modal-title">Modifier le contact</h2>
+                <button type="button" class="modal-close" data-action="close-edit-contact-modal" title="Fermer">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <form id="form-edit-contact" class="modal-form">
+                <input type="hidden" id="edit-contact-id" name="id">
+                <div class="form-group">
+                    <label for="edit-contact-email">Email</label>
+                    <input type="text" id="edit-contact-email" name="email" placeholder="email@exemple.com" required readonly>
+                </div>
+                <div class="form-group">
+                    <label for="edit-contact-display-name">Nom d'affichage</label>
+                    <input type="text" id="edit-contact-display-name" name="display_name" placeholder="Nom affiché">
+                </div>
+                <div class="form-row-toggle" style="display: flex; gap: 12px;">
+                    <div class="form-group" style="flex: 1;">
+                        <label for="edit-contact-first-name">Prénom</label>
+                        <input type="text" id="edit-contact-first-name" name="first_name" placeholder="Prénom">
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="edit-contact-last-name">Nom</label>
+                        <input type="text" id="edit-contact-last-name" name="last_name" placeholder="Nom">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="edit-contact-company">Entreprise</label>
+                    <input type="text" id="edit-contact-company" name="company" placeholder="Entreprise">
+                </div>
+                <div class="form-group">
+                    <label for="edit-contact-phone">Téléphone</label>
+                    <input type="text" id="edit-contact-phone" name="phone" placeholder="Téléphone">
+                </div>
+                <div class="form-group">
+                    <label for="edit-contact-notes">Notes</label>
+                    <textarea id="edit-contact-notes" name="notes" rows="3" placeholder="Notes"></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-ghost" data-action="close-edit-contact-modal">Annuler</button>
+                    <button type="submit" class="primary-btn">
+                        <i class="fa-solid fa-check"></i>
+                        Enregistrer
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</body>
+</html>

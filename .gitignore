@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+.venv
+
+# Configuration
+config/config.yaml
+config/config.dev.local.yaml
+config/config.prod.local.yaml
+.env
+*.env
+
+# Base de données
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+logs/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Celery
+celerybeat-schedule
+celerybeat.pid
+
+# Emails traités (optionnel)
+processed_emails/
+
+# Cache
+.cache/
+*.cache
+
+# Cursor / IDE local
+.cursor/
