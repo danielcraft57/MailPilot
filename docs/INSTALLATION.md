@@ -58,11 +58,24 @@ Configurer au minimum :
 
 ### 5. Initialiser la base de données
 
+L'application crée automatiquement toutes les tables au démarrage (`Base.metadata.create_all` dans `app.py`). Il suffit de lancer une première fois avec le bon `config/config.yaml` (ou `config.prod.yaml` en prod).
+
+Pour initialiser la BDD sans démarrer l'app (optionnel) :
+
 ```bash
-python -c "from app import app; from app.models.email import Base; from app.models.response import Base as ResponseBase; from sqlalchemy import create_engine; import yaml; config = yaml.safe_load(open('config/config.yaml')); engine = create_engine(config['database']['url']); Base.metadata.create_all(engine); ResponseBase.metadata.create_all(engine)"
+python -c "
+import yaml
+from sqlalchemy import create_engine
+from app.models.base import Base
+from app.models import Email, Conversation, Contact, Response
+config = yaml.safe_load(open('config/config.yaml'))
+engine = create_engine(config['database']['url'])
+Base.metadata.create_all(engine)
+print('Tables creees.')
+"
 ```
 
-Ou simplement lancer l'application une première fois, elle créera automatiquement les tables.
+En production avec PostgreSQL : créer l'utilisateur et la base (voir [ENVIRONNEMENTS.md](ENVIRONNEMENTS.md)), puis lancer l'app une fois ; les tables sont créées au démarrage.
 
 ### 6. Vérifier les outils OSINT
 

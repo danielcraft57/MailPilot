@@ -486,29 +486,37 @@ def register_routes(app: Flask, db_session_factory):
 
     @app.route('/api/emails/<int:email_id>', methods=['DELETE'])
     def delete_email(email_id: int):
-        """Supprime un email définitivement."""
+        """
+        Supprime un email : tentative sur IMAP puis suppression en base.
+        Si IMAP échoue (connexion, auth, etc.), l'email est quand même supprimé en base
+        pour ne pas bloquer l'UI ; la réponse indique deleted_on_imap: false.
+        """
         db = db_session_factory()
         try:
             email = db.query(Email).filter_by(id=email_id).first()
             if not email:
                 return jsonify({'error': 'Email not found'}), 404
             message_id = email.message_id
-            # 1) Suppression côté IMAP
+            deleted_on_imap = False
+            # 1) Tentative de suppression côté IMAP (ne pas bloquer si échec)
             try:
                 config_path = Path(__file__).parent.parent.parent / 'config' / 'config.yaml'
                 from app.services.mail_service import MailService
                 mail_service = MailService(str(config_path))
-                ok = mail_service.delete_by_message_id(message_id)
-                if not ok:
-                    return jsonify({'error': 'Impossible de supprimer sur le serveur IMAP'}), 502
+                deleted_on_imap = mail_service.delete_by_message_id(message_id)
+                if not deleted_on_imap:
+                    logger.warning(f"Delete IMAP échoué ou message introuvable pour email {email_id}")
             except Exception as e:
                 logger.error(f"Erreur sync IMAP delete pour email {email_id}: {e}")
-                return jsonify({'error': 'Erreur lors de la synchronisation IMAP'}), 502
 
-            # 2) Si IMAP a réussi, supprimer en base
+            # 2) Toujours supprimer en base pour que l'UI se mette à jour
             db.delete(email)
             db.commit()
-            return jsonify({'success': True})
+            return jsonify({'success': True, 'deleted_on_imap': deleted_on_imap})
+        except Exception as e:
+            logger.error(f"Erreur suppression email {email_id} en base: {e}")
+            db.rollback()
+            return jsonify({'error': 'Erreur lors de la suppression'}), 500
         finally:
             db.close()
 

@@ -2,10 +2,13 @@
 Application Flask principale MailPilot
 """
 
-from flask import Flask
+from flask import Flask, request, render_template
 from flask_socketio import SocketIO
+import ipaddress
 import os
 import sys
+import atexit
+import signal
 import threading
 import time
 from pathlib import Path
@@ -34,6 +37,19 @@ if not config_path.exists():
 
 with open(config_path, 'r') as f:
     config = yaml.safe_load(f)
+
+# Logging fichier en prod (optionnel)
+log_cfg = config.get('logging') or {}
+log_file = log_cfg.get('file')
+if log_file:
+    log_path = Path(log_file)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    logger.add(
+        log_file,
+        rotation=log_cfg.get('max_bytes', 10 * 1024 * 1024),
+        retention=log_cfg.get('backup_count', 10),
+        level=log_cfg.get('level', 'INFO'),
+    )
 
 # Chemins pour l'interface Web
 BASE_DIR = Path(__file__).parent
@@ -82,6 +98,35 @@ from app.api.websocket import register_websocket_handlers
 
 register_routes(app, SessionLocal)
 register_websocket_handlers(socketio, app, SessionLocal)
+
+# Restriction accès réseau local (192.168.x.x) si activée en config
+def _client_ip_allowed():
+    """Retourne True si la restriction est désactivée ou si l'IP client est autorisée (192.168.x.x ou localhost)."""
+    try:
+        if not config.get('app', {}).get('restrict_to_local_network', False):
+            return True
+        raw = request.headers.get('X-Forwarded-For') or request.headers.get('X-Real-IP') or (request.remote_addr if request.remote_addr else '')
+        if not raw:
+            return False
+        ip_str = raw.split(',')[0].strip()
+        ip = ipaddress.ip_address(ip_str)
+        return ip in ipaddress.ip_network('192.168.0.0/16') or ip in ipaddress.ip_network('127.0.0.0/8')
+    except Exception as e:
+        logger.warning(f"Restriction IP: erreur vérification ({e}), accès autorisé")
+        return True  # fail open pour ne pas bloquer le site
+
+
+@app.before_request
+def restrict_to_local_network():
+    """Bloque l'accès si l'IP n'est pas dans le réseau local (192.168) et renvoie la page Accès restreint."""
+    try:
+        if _client_ip_allowed():
+            return None
+        return render_template('restricted.html'), 403
+    except Exception as e:
+        logger.error(f"Restriction IP: erreur before_request ({e}), accès autorisé")
+        return None  # fail open
+
 
 # Initialiser le monitoring IMAP
 from app.services.imap_monitor import IMAPMonitor
@@ -416,14 +461,34 @@ def initialize_services():
     except Exception as e:
         logger.error(f"Erreur lors de l'initialisation du monitoring IMAP: {e}")
 
-@app.teardown_appcontext
-def shutdown_services(exception):
-    """Arrête les services à l'arrêt"""
+def shutdown_services(*_args, **_kwargs):
+    """
+    Arrête proprement les services (threads) au shutdown du process.
+
+    Important: ne pas brancher ça sur teardown_appcontext (appelé après chaque requête),
+    sinon on coupe le monitoring IMAP en permanence.
+    """
     global imap_monitor, mailbox_sync
-    if imap_monitor:
-        imap_monitor.stop()
-    if mailbox_sync:
-        mailbox_sync.stop()
+    try:
+        if imap_monitor:
+            imap_monitor.stop()
+    except Exception:
+        pass
+    try:
+        if mailbox_sync:
+            mailbox_sync.stop()
+    except Exception:
+        pass
+
+
+# Hook de shutdown process (systemd / Ctrl+C)
+atexit.register(shutdown_services)
+try:
+    signal.signal(signal.SIGTERM, shutdown_services)
+    signal.signal(signal.SIGINT, shutdown_services)
+except Exception:
+    # Certains environnements ne permettent pas toujours de définir les signaux
+    pass
 
 
 if __name__ == '__main__':
@@ -444,4 +509,4 @@ if __name__ == '__main__':
     app_debug = config.get('app', {}).get('debug', False)
     
     logger.info(f"Démarrage MailPilot sur {app_host}:{app_port}")
-    socketio.run(app, host=app_host, port=app_port, debug=app_debug)
+    socketio.run(app, host=app_host, port=app_port, debug=app_debug, allow_unsafe_werkzeug=True)

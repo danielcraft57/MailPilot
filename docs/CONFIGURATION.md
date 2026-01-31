@@ -133,7 +133,10 @@ app:
   port: 5000
   debug: false
   secret_key: ""  # Générer avec: python -c "import secrets; print(secrets.token_hex(16))"
+  restrict_to_local_network: true  # En prod : accès réservé au réseau 192.168.x.x ; les autres voient la page "Accès restreint"
 ```
+
+**Restriction réseau local :** Si `restrict_to_local_network: true`, seules les IP du réseau 192.168.0.0/16 et localhost (127.0.0.0/8) peuvent accéder à l'application. Les autres reçoivent une page "Accès restreint" (HTTP 403). En dev, laisser à `false`.
 
 **Génération de secret_key :**
 ```bash

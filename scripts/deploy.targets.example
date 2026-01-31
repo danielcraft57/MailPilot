@@ -1,0 +1,17 @@
+# Cibles de déploiement - NE PAS COMMITTER LA COPIE RÉELLE (scripts/deploy.targets)
+# Copier ce fichier vers scripts/deploy.targets et renseigner les valeurs réelles.
+# Le fichier deploy.targets est dans .gitignore.
+
+# Serveur (hostname ou IP)
+# SERVER=serveur.lan
+
+# Utilisateur SSH pour le déploiement
+# USER=utilisateur
+
+# Chemin distant de l'application sur le serveur
+# REMOTE_PATH=/opt/mailpilot
+
+# Exemple (à ne pas committer avec des valeurs réelles) :
+# SERVER=node11.lan
+# USER=pi
+# REMOTE_PATH=/opt/mailpilot

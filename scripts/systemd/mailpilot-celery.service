@@ -1,0 +1,23 @@
+# Service systemd MailPilot Celery Worker - node11.lan (Raspberry Pi)
+# Capacités adaptées : concurrency=2, max-tasks-per-child=50, prefetch=1
+# Logs : /var/log/mailpilot/celery.log + journalctl -u mailpilot-celery
+
+[Unit]
+Description=MailPilot Celery Worker
+After=network.target redis-server.service postgresql.service
+Wants=redis-server.service
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/opt/mailpilot
+Environment=MAILPILOT_ENV=prod
+ExecStart=/opt/mailpilot/venv/bin/celery -A celery_app worker --loglevel=info --pool=threads --concurrency=2 --max-tasks-per-child=50 --prefetch-multiplier=1 --logfile=/var/log/mailpilot/celery.log
+Restart=always
+RestartSec=10
+StandardOutput=append:/var/log/mailpilot/celery.log
+StandardError=append:/var/log/mailpilot/celery.log
+
+[Install]
+WantedBy=multi-user.target

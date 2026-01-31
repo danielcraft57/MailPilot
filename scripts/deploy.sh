@@ -1,13 +1,28 @@
 #!/bin/bash
 # Script de déploiement MailPilot - Bash
-# Usage: ./scripts/deploy.sh [dev|prod] [node15.lan]
+# Usage: ./scripts/deploy.sh [dev|prod] [serveur] [utilisateur] [chemin]
+# Pour ne pas committer les cibles : copier scripts/deploy.targets.example vers
+# scripts/deploy.targets et renseigner SERVER, USER, REMOTE_PATH.
 
 set -e
 
 ENVIRONMENT="${1:-prod}"
-SERVER="${2:-node15.lan}"
-USER="${3:-pi}"
-REMOTE_PATH="${4:-/opt/mailpilot}"
+SERVER=""
+USER=""
+REMOTE_PATH="/opt/mailpilot"
+if [ -f "scripts/deploy.targets" ]; then
+  # shellcheck source=scripts/deploy.targets.example
+  source scripts/deploy.targets
+fi
+SERVER="${2:-$SERVER}"
+USER="${3:-$USER}"
+REMOTE_PATH="${4:-$REMOTE_PATH}"
+if [ -z "$SERVER" ] || [ -z "$USER" ]; then
+  echo "Définir SERVER et USER : créer scripts/deploy.targets (voir scripts/deploy.targets.example) ou passer en arguments."
+  echo "Usage: $0 [dev|prod] [serveur] [utilisateur] [chemin]"
+  exit 1
+fi
+REMOTE_PATH="${REMOTE_PATH:-/opt/mailpilot}"
 
 echo "=== Déploiement MailPilot ==="
 echo "Environnement: $ENVIRONMENT"
@@ -40,6 +55,7 @@ echo "[*] Préparation des fichiers..."
 FILES_TO_COPY=(
     "app"
     "config"
+    "scripts"
     "celery_app.py"
     "app.py"
     "requirements.txt"
@@ -132,23 +148,21 @@ source "$REMOTE_PATH/venv/bin/activate"
 pip install --upgrade pip
 pip install -r "$REMOTE_PATH/requirements.txt"
 
-# Initialiser la base de données si nécessaire
+# Initialiser la base de données si nécessaire (une seule Base, tous les modèles)
 echo "[*] Vérification de la base de données..."
 python3 << PYTHON_EOF
-from pathlib import Path
 import sys
 sys.path.insert(0, '$REMOTE_PATH')
-from app.models.email import Base
-from app.models.response import Base as ResponseBase
-from sqlalchemy import create_engine
 import yaml
+from sqlalchemy import create_engine
+from app.models.base import Base
+from app.models import Email, Conversation, Contact, Response
 
 with open('$REMOTE_PATH/config/config.yaml', 'r') as f:
     config = yaml.safe_load(f)
 db_url = config.get('database', {}).get('url', 'sqlite:///mailpilot.db')
 engine = create_engine(db_url)
 Base.metadata.create_all(engine)
-ResponseBase.metadata.create_all(engine)
 print('Base de données initialisée')
 PYTHON_EOF
 
@@ -170,7 +184,6 @@ echo ""
 echo "=== Déploiement terminé ==="
 echo ""
 echo "Prochaines étapes sur $SERVER :"
-echo "1. Configurer config/config.yaml avec les identifiants"
-echo "2. Démarrer Redis: redis-server"
-echo "3. Démarrer Celery: celery -A celery_app worker --loglevel=info --pool=threads --concurrency=4"
-echo "4. Démarrer l'app: python app.py"
+echo "1. Configurer config/config.yaml (database.url, app.secret_key, mail.password)"
+echo "2. Si services systemd : sudo systemctl start mailpilot mailpilot-celery"
+echo "   Sinon: redis-server, celery -A celery_app worker --loglevel=info --pool=threads --concurrency=2, python app.py"

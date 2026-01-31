@@ -72,6 +72,7 @@ app:
   port: 5000
   debug: true  # Debug activé en dev
   secret_key: ""  # À générer avec secrets.token_hex(16)
+  restrict_to_local_network: false  # Pas de restriction en dev
 
 # Configuration Celery
 celery:

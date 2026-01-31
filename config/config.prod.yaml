@@ -1,5 +1,6 @@
 # Configuration MailPilot - Production
-# Pour utilisation sur node15.lan
+# Serveur applicatif : node11.lan (Raspberry Pi)
+# Domaine : mailpilot.danielcraft.fr (Nginx sur node12.lan)
 
 # Environnement
 environment: production
@@ -18,7 +19,7 @@ mail:
   sent_folder: Sent
   processed_folder: Processed
 
-# Configuration Ollama (node15.lan)
+# Configuration Ollama (node15.lan ou autre hôte)
 ollama:
   base_url: http://node15.lan:11434
   model: gemma-2b-chat
@@ -26,11 +27,11 @@ ollama:
   max_tokens: 1000
   temperature: 0.7
 
-# Configuration OSINT (Linux natif en prod)
+# Configuration OSINT (Linux natif sur node11)
 osint:
   enabled: true
   use_wsl: false  # Pas de WSL en production
-  tools_path: /usr/local/bin  # Chemin Linux natif
+  tools_path: /usr/local/bin  # Outils installés par scripts/setup-osint-raspbian-bullseye.sh
   # Outils disponibles (installés via install_osint_tools_trixie.sh)
   tools:
     - theharvester
@@ -70,8 +71,9 @@ app:
   port: 5000
   debug: false  # Debug désactivé en prod
   secret_key: ""  # À générer avec secrets.token_hex(16)
+  restrict_to_local_network: true  # Accès réservé au réseau 192.168.x.x ; les autres voient la page "Accès restreint"
 
-# Configuration Celery
+# Configuration Celery (node11 : worker adapté Pi, logs dans /var/log/mailpilot/celery.log)
 celery:
   broker_url: redis://localhost:6379/0
   result_backend: redis://localhost:6379/0
@@ -88,7 +90,7 @@ database:
   # Créer la base : sudo -u postgres createdb mailpilot
   # Créer l'utilisateur : sudo -u postgres createuser -P mailpilot
 
-# Configuration logging
+# Configuration logging (répertoire créé par scripts/install-node11.sh)
 logging:
   level: INFO  # Logs normaux en prod
   file: /var/log/mailpilot/mailpilot.log

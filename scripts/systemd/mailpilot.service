@@ -1,0 +1,20 @@
+# Service systemd MailPilot (Flask) - node11.lan
+# Copier dans /etc/systemd/system/ puis: sudo systemctl daemon-reload && sudo systemctl enable --now mailpilot
+
+[Unit]
+Description=MailPilot - Assistant email intelligent
+After=network.target postgresql.service redis-server.service
+Wants=postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/opt/mailpilot
+Environment=MAILPILOT_ENV=prod
+ExecStart=/opt/mailpilot/venv/bin/python app.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

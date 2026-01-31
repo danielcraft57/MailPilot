@@ -1,5 +1,45 @@
 # Dépannage MailPilot
 
+## Problèmes en production (502, service en boucle)
+
+### 502 Bad Gateway sur le domaine public
+
+**Symptôme :** Le site (ex. https://mailpilot.danielcraft.fr/) renvoie 502 Bad Gateway. Le favicon aussi.
+
+**Causes possibles :**
+1. L'application Flask sur le serveur applicatif ne tourne pas (crash au démarrage).
+2. Nginx ne peut pas joindre le serveur applicatif (réseau, firewall).
+
+**Diagnostic :** Sur le serveur applicatif (ex. node11) :
+```bash
+sudo systemctl status mailpilot
+journalctl -u mailpilot -n 50 --no-pager
+```
+Si le service est `inactive` ou `failed` / `activating (auto-restart)`, l'app plante au démarrage. Voir ci-dessous « Service mailpilot en boucle (exit-code 1) ».
+
+**Test local sur le serveur :** Une fois le service actif, `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:5000/` doit renvoyer `200`.
+
+### Service mailpilot en boucle (exit-code 1)
+
+**Symptôme :** `systemctl status mailpilot` affiche `activating (auto-restart)` ou `failed` avec `Result: exit-code`. Le service redémarre en boucle.
+
+**Cause fréquente :** Mot de passe PostgreSQL incorrect dans la config. Cela arrive notamment après un SCP de `config.prod.yaml` depuis le repo (le fichier template contient un placeholder `password` et écrase le vrai mot de passe sur le serveur).
+
+**Solution :** Réinjecter le mot de passe depuis `/opt/mailpilot/.dbpass` dans la config puis redémarrer.
+
+- Si le dossier `scripts/` est présent sur le serveur :
+```bash
+cd /opt/mailpilot && source venv/bin/activate && python scripts/update-config-dbpass.py && sudo systemctl restart mailpilot
+```
+- Si `scripts/` est absent (déploiement partiel) : copier depuis ta machine le fichier `scripts/fix-dbpass-on-server.py` vers le serveur (ex. `scp ... pi@node11.lan:/tmp/fix-dbpass.py`), puis sur le serveur :
+```bash
+cd /opt/mailpilot && source venv/bin/activate && python3 /tmp/fix-dbpass.py && sudo systemctl restart mailpilot
+```
+
+Vérifier : `sudo systemctl status mailpilot` doit afficher `active (running)`.
+
+Si `.dbpass` n'existe pas ou est vide : créer l'utilisateur PostgreSQL et le fichier avec `scripts/create-pg-user-node11.sh` sur le serveur (voir `docs/DEPLOIEMENT.md`).
+
 ## Problèmes d'installation
 
 ### Erreur de compilation gevent sur Windows

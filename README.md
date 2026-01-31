@@ -212,7 +212,9 @@ L'application sera accessible sur `http://localhost:5000`
 - [Guide d'installation](docs/INSTALLATION.md)
 - [Configuration](docs/CONFIGURATION.md)
 - [Environnements dev/prod](docs/ENVIRONNEMENTS.md)
+- [Mise en production et déploiement](docs/DEPLOIEMENT.md) - Récap prod, données sensibles, deploy.targets, mot de passe BDD après SCP
 - [API Reference](docs/API.md)
+- [Dépannage](docs/TROUBLESHOOTING.md) - 502 Bad Gateway, service en boucle (PostgreSQL), installation, connexion, OSINT
 - [Scripts de déploiement](scripts/README.md)
 - [Roadmap](docs/ROADMAP.md)
 

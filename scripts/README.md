@@ -136,12 +136,61 @@ Version Bash du script de déploiement.
 
 **Exemples :**
 ```bash
-# Déploiement en production
-./scripts/deploy.sh prod node15.lan pi /opt/mailpilot
+# Déploiement en production (cibles dans scripts/deploy.targets)
+./scripts/deploy.sh prod
 
 # Déploiement en dev
 ./scripts/deploy.sh dev
 ```
+
+#### Scripts prod (mot de passe BDD)
+
+- **`update-config-dbpass.py`** : à exécuter sur le serveur (dans `/opt/mailpilot`) après un déploiement ou un SCP de `config.prod.yaml`. Lit le mot de passe dans `.dbpass` et met à jour `database.url` dans `config.prod.yaml` et `config.yaml`. Usage : `python scripts/update-config-dbpass.py` (venv activé).
+- **`fix-dbpass-on-server.py`** : one-shot, même logique que ci-dessus. À copier sur le serveur (ex. `/tmp/fix-dbpass.py`) et exécuter avec `python3 /tmp/fix-dbpass.py` quand le dossier `scripts/` est absent sur le serveur (déploiement partiel).
+
+## Déploiement production (serveur app + serveur web)
+
+- **Serveur applicatif** : Flask, Celery, PostgreSQL, Redis, OSINT. L'app écoute sur le port 5000.
+- **Serveur web** : Nginx en reverse proxy avec SSL pour le domaine public, proxy vers le serveur applicatif:5000.
+
+Pour ne pas committer les cibles (serveur, utilisateur), créer `scripts/deploy.targets` à partir de `scripts/deploy.targets.example`. Voir `docs/DEPLOIEMENT.md`.
+
+### Option A : Installation complète sur le serveur applicatif (recommandé la première fois)
+
+1. Déployer depuis la machine de dev (`scripts/deploy.targets` configuré ou arguments) :
+   ```bash
+   ./scripts/deploy.sh prod
+   ```
+
+2. Sur le serveur applicatif, exécuter l’installation (Redis, PostgreSQL user+base+tuning, OSINT, venv, systemd) :
+   ```bash
+   ssh USER@SERVER   # USER et SERVER comme dans deploy.targets
+   cd /opt/mailpilot
+   sudo ./scripts/install-node11.sh
+   ```
+
+3. Éditer la config et démarrer les services :
+   ```bash
+   nano /opt/mailpilot/config/config.yaml   # database.url (mot de passe), app.secret_key, mail.password
+   sudo systemctl start mailpilot mailpilot-celery
+   ```
+
+4. Sur le serveur web (Nginx), activer le vhost :
+   ```bash
+   # Copier config/nginx-mailpilot.danielcraft.fr.conf sur node12 puis :
+   sudo cp nginx-mailpilot.danielcraft.fr.conf /etc/nginx/sites-available/
+   sudo ln -sf /etc/nginx/sites-available/mailpilot.danielcraft.fr.conf /etc/nginx/sites-enabled/
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+   Ou depuis le repo sur le serveur web : `sudo bash scripts/install-nginx-node12.sh`
+
+5. Vérifier que le domaine public pointe vers le serveur web (DNS ou /etc/hosts).
+
+### Option B : Sans install-node11.sh (PostgreSQL et Redis déjà en place)
+
+Suivre « Configuration avant déploiement » et « Après le déploiement » ci-dessous, en utilisant `scripts/systemd/mailpilot.service` et `scripts/systemd/mailpilot-celery.service` (à copier dans `/etc/systemd/system/`).
+
+---
 
 ## Configuration avant déploiement
 
@@ -157,9 +206,9 @@ Version Bash du script de déploiement.
 Sur le serveur de production :
 
 ```bash
-# Créer le répertoire
+# Créer le répertoire (remplacer <user> par l'utilisateur sous lequel tourne l'app)
 sudo mkdir -p /opt/mailpilot
-sudo chown pi:pi /opt/mailpilot
+sudo chown <user>:<user> /opt/mailpilot
 
 # Installer PostgreSQL si nécessaire
 sudo apt-get install postgresql postgresql-contrib
@@ -214,7 +263,7 @@ After=network.target redis.service postgresql.service
 
 [Service]
 Type=simple
-User=pi
+User=<utilisateur_serveur>
 WorkingDirectory=/opt/mailpilot
 Environment="PATH=/opt/mailpilot/venv/bin"
 Environment="MAILPILOT_ENV=prod"
@@ -234,7 +283,7 @@ After=network.target redis.service
 
 [Service]
 Type=simple
-User=pi
+User=<utilisateur_serveur>
 WorkingDirectory=/opt/mailpilot
 Environment="PATH=/opt/mailpilot/venv/bin"
 Environment="MAILPILOT_ENV=prod"
@@ -265,7 +314,9 @@ sudo systemctl status mailpilot-celery
 
 # Vérifier les logs
 tail -f /var/log/mailpilot/mailpilot.log
+tail -f /var/log/mailpilot/celery.log
 journalctl -u mailpilot -f
+journalctl -u mailpilot-celery -f
 
 # Tester l'API
 curl http://localhost:5000/api/health
@@ -285,8 +336,8 @@ celery -A celery_app inspect stats
 
 ### Erreur de connexion SSH
 
-- Vérifier que SSH est configuré : `ssh pi@node15.lan`
-- Vérifier les clés SSH : `ssh-copy-id pi@node15.lan`
+- Vérifier que SSH est configuré : `ssh USER@SERVER` (valeurs dans `scripts/deploy.targets` ou passées en arguments).
+- Vérifier les clés SSH : `ssh-copy-id USER@SERVER`
 
 ### Erreur de déploiement
 
@@ -299,3 +350,12 @@ celery -A celery_app inspect stats
 - Vérifier que PostgreSQL est démarré : `sudo systemctl status postgresql`
 - Vérifier les identifiants dans `config.yaml`
 - Tester la connexion : `psql -U mailpilot -d mailpilot -h localhost`
+
+### 502 Bad Gateway ou service mailpilot en boucle (mot de passe BDD)
+
+Après un SCP de `config.prod.yaml` sur le serveur, le mot de passe PostgreSQL dans la config est écrasé par le placeholder. Réinjecter le mot de passe depuis `/opt/mailpilot/.dbpass` :
+
+- Sur le serveur, si `scripts/` est présent : `cd /opt/mailpilot && source venv/bin/activate && python scripts/update-config-dbpass.py && sudo systemctl restart mailpilot`
+- Si `scripts/` est absent : copier `scripts/fix-dbpass-on-server.py` vers le serveur (ex. `/tmp/fix-dbpass.py`), puis sur le serveur : `cd /opt/mailpilot && source venv/bin/activate && python3 /tmp/fix-dbpass.py && sudo systemctl restart mailpilot`
+
+Voir `docs/TROUBLESHOOTING.md` (section Problèmes en production).

@@ -109,6 +109,23 @@ Récupère les détails d'un email spécifique.
 - Si `sender_type == "robot"`, `osint` sera généralement `null` (OSINT non lancé)
 - Les dates créées par l'application (ex. `sent_date`, `received_date` pour les réponses envoyées depuis l'UI) sont en fuseau **Europe/Paris** (naive) pour un affichage cohérent côté client
 
+### Suppression d'un email
+
+**DELETE** `/api/emails/<email_id>`
+
+Supprime un email : tentative de suppression côté IMAP puis suppression en base. Si la suppression IMAP échoue (connexion, auth, message introuvable), l'email est quand même supprimé en base pour ne pas bloquer l'UI.
+
+**Réponse 200 :**
+```json
+{
+  "success": true,
+  "deleted_on_imap": true
+}
+```
+- `deleted_on_imap` : `true` si la suppression sur le serveur IMAP a réussi, `false` sinon (email supprimé uniquement en base).
+
+**Réponse 404 :** `{"error": "Email not found"}`
+
 ### Liste des conversations
 
 **GET** `/api/conversations`
