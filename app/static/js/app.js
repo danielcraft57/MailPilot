@@ -99,6 +99,15 @@ const toggleBcc = document.getElementById('toggle-bcc');
 const groupCc = document.getElementById('group-cc');
 const groupBcc = document.getElementById('group-bcc');
 
+/** Charge les contacts si besoin (pour l'autocomplétion du champ À) */
+function ensureContactsForNewMessage() {
+    if (state.contacts && state.contacts.length > 0) return;
+    fetch('/api/contacts?limit=500')
+        .then(function (r) { return r.json(); })
+        .then(function (data) { state.contacts = data.contacts || []; })
+        .catch(function () { state.contacts = []; });
+}
+
 function openNewMessageModal() {
     if (modalNewMessage) {
         modalNewMessage.classList.add('is-open');
@@ -108,6 +117,8 @@ function openNewMessageModal() {
         if (toggleCc) toggleCc.textContent = 'Ajouter Cc';
         if (toggleBcc) toggleBcc.textContent = 'Ajouter Bcc';
         if (formNewMessage) formNewMessage.reset();
+        ensureContactsForNewMessage();
+        hideToAutocomplete();
         document.body.style.overflow = 'hidden';
     }
 }
@@ -149,9 +160,147 @@ if (toggleBcc) {
 
 document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && modalNewMessage && modalNewMessage.classList.contains('is-open')) {
+        var toDrop = document.getElementById('new-msg-to-autocomplete');
+        if (toDrop && toDrop.classList.contains('is-open')) {
+            hideToAutocomplete();
+            e.preventDefault();
+            return;
+        }
         closeNewMessageModal();
     }
 });
+
+/** Filtre les contacts pour l'autocomplétion du champ À (email, nom, entreprise) */
+function getContactsForToAutocomplete(term) {
+    var list = state.contacts || [];
+    if (!term) return list.slice(0, 10);
+    var t = term.toLowerCase();
+    return list.filter(function (c) {
+        var email = (c.email || '').toLowerCase();
+        var display = (c.display_name || '').toLowerCase();
+        var company = (c.company || '').toLowerCase();
+        var first = (c.first_name || '').toLowerCase();
+        var last = (c.last_name || '').toLowerCase();
+        return email.indexOf(t) !== -1 || display.indexOf(t) !== -1 ||
+            company.indexOf(t) !== -1 || first.indexOf(t) !== -1 || last.indexOf(t) !== -1;
+    }).slice(0, 10);
+}
+
+var toAutocompleteIndex = -1;
+var toAutocompleteHideTimer = null;
+var TO_AUTOCOMPLETE_MAX = 10;
+
+function hideToAutocomplete() {
+    var toInput = document.getElementById('new-msg-to');
+    var toDrop = document.getElementById('new-msg-to-autocomplete');
+    if (toAutocompleteHideTimer) clearTimeout(toAutocompleteHideTimer);
+    toAutocompleteHideTimer = null;
+    toAutocompleteIndex = -1;
+    if (toDrop) {
+        toDrop.classList.remove('is-open');
+        toDrop.innerHTML = '';
+        toDrop.setAttribute('aria-hidden', 'true');
+    }
+    if (toInput) toInput.setAttribute('aria-expanded', 'false');
+}
+
+function showToAutocomplete(list, selectedIndex) {
+    var toInput = document.getElementById('new-msg-to');
+    var toDrop = document.getElementById('new-msg-to-autocomplete');
+    if (!toDrop || !toInput) return;
+    if (selectedIndex < 0) selectedIndex = 0;
+    if (selectedIndex >= list.length) selectedIndex = list.length - 1;
+    toAutocompleteIndex = list.length ? selectedIndex : -1;
+    toDrop.innerHTML = '';
+    if (list.length === 0) {
+        toDrop.appendChild(document.createElement('div')).className = 'autocomplete-empty';
+        toDrop.lastChild.textContent = 'Aucun contact trouvé';
+    } else {
+        list.forEach(function (c, i) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'autocomplete-item' + (i === toAutocompleteIndex ? ' active' : '');
+            btn.setAttribute('role', 'option');
+            btn.setAttribute('data-email', c.email || '');
+            var primary = (c.display_name || c.first_name || c.last_name || '').trim() || (c.email || '');
+            var secondary = c.email || '';
+            btn.innerHTML = '<span class="autocomplete-item-primary">' + escapeHtml(primary) + '</span><span class="autocomplete-item-secondary">' + escapeHtml(secondary) + '</span>';
+            toDrop.appendChild(btn);
+        });
+    }
+    toDrop.classList.add('is-open');
+    toDrop.setAttribute('aria-hidden', 'false');
+    toInput.setAttribute('aria-expanded', 'true');
+}
+
+function updateToAutocompleteFromInput() {
+    var toInput = document.getElementById('new-msg-to');
+    var toDrop = document.getElementById('new-msg-to-autocomplete');
+    if (!toInput || !toDrop) return;
+    var term = toInput.value.trim();
+    var list = getContactsForToAutocomplete(term);
+    if (list.length === 0 && !term) {
+        hideToAutocomplete();
+        return;
+    }
+    showToAutocomplete(list, 0);
+}
+
+(function initToAutocomplete() {
+    var toInput = document.getElementById('new-msg-to');
+    var toDrop = document.getElementById('new-msg-to-autocomplete');
+    if (!toInput || !toDrop) return;
+
+    toInput.addEventListener('input', function () {
+        if (toAutocompleteHideTimer) clearTimeout(toAutocompleteHideTimer);
+        updateToAutocompleteFromInput();
+    });
+
+    toInput.addEventListener('focus', function () {
+        if (toAutocompleteHideTimer) clearTimeout(toAutocompleteHideTimer);
+        updateToAutocompleteFromInput();
+    });
+
+    toInput.addEventListener('blur', function () {
+        toAutocompleteHideTimer = setTimeout(hideToAutocomplete, 200);
+    });
+
+    toInput.addEventListener('keydown', function (e) {
+        if (!toDrop.classList.contains('is-open')) return;
+        var list = getContactsForToAutocomplete(toInput.value.trim());
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            toAutocompleteIndex = Math.min(toAutocompleteIndex + 1, list.length - 1);
+            showToAutocomplete(list, toAutocompleteIndex);
+            return;
+        }
+        if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            toAutocompleteIndex = Math.max(toAutocompleteIndex - 1, 0);
+            showToAutocomplete(list, toAutocompleteIndex);
+            return;
+        }
+        if (e.key === 'Enter' && list.length > 0 && toAutocompleteIndex >= 0 && toAutocompleteIndex < list.length) {
+            e.preventDefault();
+            toInput.value = list[toAutocompleteIndex].email || '';
+            hideToAutocomplete();
+            return;
+        }
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            hideToAutocomplete();
+        }
+    });
+
+    toDrop.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        var btn = e.target.closest('.autocomplete-item');
+        if (btn && btn.getAttribute('data-email')) {
+            toInput.value = btn.getAttribute('data-email');
+            hideToAutocomplete();
+        }
+    });
+})();
 
 if (formNewMessage) {
     formNewMessage.addEventListener('submit', function (e) {

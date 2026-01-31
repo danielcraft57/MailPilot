@@ -369,9 +369,12 @@
                 </button>
             </div>
             <form id="form-new-message" class="modal-form">
-                <div class="form-group">
+                <div class="form-group form-group-to-autocomplete">
                     <label for="new-msg-to">À</label>
-                    <input type="text" id="new-msg-to" name="to" placeholder="destinataire@exemple.com" required autocomplete="email">
+                    <div class="autocomplete-wrap">
+                        <input type="text" id="new-msg-to" name="to" placeholder="destinataire@exemple.com" required autocomplete="off" aria-autocomplete="list" aria-controls="new-msg-to-autocomplete" aria-expanded="false">
+                        <div id="new-msg-to-autocomplete" class="autocomplete-dropdown" role="listbox" aria-hidden="true"></div>
+                    </div>
                 </div>
                 <div class="form-row form-row-toggle">
                     <button type="button" class="link-btn" id="toggle-cc" data-target="cc">Ajouter Cc</button>

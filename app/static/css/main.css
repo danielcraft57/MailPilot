@@ -1569,6 +1569,90 @@ body.theme-dark .modal-form .form-group textarea {
     min-height: 120px;
 }
 
+/* Autocomplete champ À (Nouveau message) */
+.form-group-to-autocomplete .autocomplete-wrap {
+    position: relative;
+}
+
+.autocomplete-dropdown {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    margin-top: 4px;
+    max-height: 260px;
+    overflow-y: auto;
+    background: white;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+    z-index: 100;
+    display: none;
+}
+
+.autocomplete-dropdown.is-open {
+    display: block;
+}
+
+body.theme-dark .autocomplete-dropdown {
+    background: #1e293b;
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.autocomplete-item {
+    padding: 10px 12px;
+    cursor: pointer;
+    border: none;
+    width: 100%;
+    text-align: left;
+    background: none;
+    font-family: inherit;
+    font-size: 14px;
+    color: #111827;
+    transition: background 0.15s;
+}
+
+.autocomplete-item:hover,
+.autocomplete-item.active {
+    background: #f3f4f6;
+}
+
+body.theme-dark .autocomplete-item {
+    color: #e5e7eb;
+}
+
+body.theme-dark .autocomplete-item:hover,
+body.theme-dark .autocomplete-item.active {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.autocomplete-item-primary {
+    display: block;
+    font-weight: 500;
+    margin-bottom: 2px;
+}
+
+.autocomplete-item-secondary {
+    display: block;
+    font-size: 12px;
+    color: #6b7280;
+}
+
+body.theme-dark .autocomplete-item-secondary {
+    color: #94a3b8;
+}
+
+.autocomplete-empty {
+    padding: 12px;
+    font-size: 13px;
+    color: #6b7280;
+}
+
+body.theme-dark .autocomplete-empty {
+    color: #94a3b8;
+}
+
 .form-row-toggle {
     display: flex;
     gap: 16px;
