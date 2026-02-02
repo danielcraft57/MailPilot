@@ -42,7 +42,10 @@ class Response(Base):
     is_sent = Column(Boolean, default=False)
     sent_date = Column(DateTime)
     is_approved = Column(Boolean, default=False)  # Pour validation manuelle si besoin
-    
+
+    # Tracking (ouvertures, clics, temps de lecture)
+    tracking_token = Column(String(64), unique=True, nullable=True, index=True)
+
     # Dates
     created_date = Column(DateTime, nullable=False, default=datetime.utcnow)
     

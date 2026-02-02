@@ -6,6 +6,9 @@ $ErrorActionPreference = 'Stop'
 Write-Host "=== Démarrage MailPilot - Environnement de développement ===" -ForegroundColor Cyan
 Write-Host ""
 
+$script:cleanupDone = $false
+$script:celeryShellPid = $null
+
 # Vérifier que l'environnement virtuel existe
 if (-not (Test-Path "venv")) {
     Write-Host "[!] Environnement virtuel non trouvé" -ForegroundColor Red
@@ -132,8 +135,23 @@ $env:MAILPILOT_ENV = "dev"
 
 # Fonction pour nettoyer les processus à l'arrêt
 function Cleanup {
+    if ($script:cleanupDone) {
+        return
+    }
+    $script:cleanupDone = $true
+
     Write-Host ""
     Write-Host "[*] Arrêt des processus..." -ForegroundColor Yellow
+
+    # Arrêter le PowerShell Celery (le plus fiable)
+    if ($script:celeryShellPid) {
+        try {
+            Write-Host "  [*] Arrêt du terminal Celery (PID: $script:celeryShellPid)..." -ForegroundColor Gray
+            Stop-Process -Id $script:celeryShellPid -Force -ErrorAction SilentlyContinue
+        } catch {
+            # Ignorer
+        }
+    }
     
     # Arrêter Celery si en cours
     $celeryProcess = Get-Process -Name "python" -ErrorAction SilentlyContinue | Where-Object {
@@ -159,6 +177,11 @@ function Cleanup {
 # Enregistrer le handler pour Ctrl+C
 [Console]::TreatControlCAsInput = $false
 $null = Register-EngineEvent PowerShell.Exiting -Action { Cleanup }
+$null = Register-ObjectEvent -InputObject ([Console]) -EventName CancelKeyPress -Action {
+    try { $eventArgs.Cancel = $true } catch {}
+    try { Cleanup } catch {}
+    try { exit } catch {}
+}
 
 # Démarrer Celery Worker dans un nouveau terminal
 Write-Host "[*] Démarrage de Celery Worker..." -ForegroundColor Blue
@@ -168,6 +191,7 @@ $celeryScript = Join-Path $PSScriptRoot "start-celery.ps1"
 $celeryJob = Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$PWD'; .\venv\Scripts\activate.ps1; `$env:MAILPILOT_ENV='dev'; celery -A celery_app worker --loglevel=info --pool=threads --concurrency=4" -PassThru
 
 if ($celeryJob) {
+    $script:celeryShellPid = $celeryJob.Id
     Write-Host "  [+] Celery Worker démarré (PID: $($celeryJob.Id))" -ForegroundColor Green
     Start-Sleep -Seconds 2  # Attendre un peu que Celery démarre
 } else {

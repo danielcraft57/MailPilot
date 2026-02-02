@@ -9,6 +9,7 @@ from .email_classification import EmailClassification
 from .osint import OsintEnrichment
 from .response import Response, ResponseTemplate
 from .contact import Contact
+from .email_tracking import EmailTrackingEvent
 
 __all__ = [
     'Base',
@@ -21,4 +22,5 @@ __all__ = [
     'Response',
     'ResponseTemplate',
     'Contact',
+    'EmailTrackingEvent',
 ]

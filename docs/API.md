@@ -24,6 +24,11 @@ Récupère la liste des emails.
 
 **Paramètres de requête :**
 - `limit` (int, optionnel) : Nombre maximum d'emails à retourner (défaut: 50)
+- `folder` (string, optionnel) : Dossier logique à lister. Valeurs possibles :
+  - `inbox` (défaut)
+  - `sent`
+  - `spam`
+  - `trash`
 
 **Réponse :**
 ```json
@@ -98,7 +103,12 @@ Récupère les détails d'un email spécifique.
     "subject": "Re: Demande de devis",
     "body": "Merci pour votre message...",
     "is_sent": true,
-    "sent_date": "2025-01-28T10:35:00"
+    "sent_date": "2025-01-28T10:35:00",
+    "tracking_token": "xxxxxxxx",
+    "tracking": {
+      "opens": 2,
+      "clicks": 1
+    }
   }
 }
 ```
@@ -125,6 +135,78 @@ Supprime un email : tentative de suppression côté IMAP puis suppression en bas
 - `deleted_on_imap` : `true` si la suppression sur le serveur IMAP a réussi, `false` sinon (email supprimé uniquement en base).
 
 **Réponse 404 :** `{"error": "Email not found"}`
+
+### Tracking des emails envoyés (ouvertures, clics)
+
+Les réponses envoyées depuis l'interface **et les nouveaux messages envoyés** peuvent inclure un pixel invisible et des liens trackés. Lorsque le destinataire ouvre l'email ou clique sur un lien, un événement est enregistré.
+
+**GET** `/api/emails/<email_id>/tracking`
+
+Statistiques de tracking pour la réponse envoyée à cet email (ouvertures, clics, temps de lecture).
+
+**Réponse 200 :**
+```json
+{
+  "email_id": 1,
+  "response_id": 5,
+  "total_opens": 2,
+  "total_clicks": 1,
+  "avg_read_time": null,
+  "first_open": "2026-01-31T14:00:00",
+  "last_open": "2026-01-31T15:30:00",
+  "events_by_type": { "open": { "count": 2, "first_at": "...", "last_at": "..." }, "click": { "count": 1, ... } }
+}
+```
+
+**GET** `/api/tracking/response/<response_id>`
+
+Statistiques de tracking pour une réponse envoyée (même structure, identifiée par `response_id`).
+
+**Routes publiques (sans auth, appelées par le client du destinataire) :**
+- **GET** `/track/pixel/<tracking_token>` : pixel 1x1 pour enregistrer une ouverture. Retourne une image PNG transparente.
+- **GET** `/track/click/<tracking_token>?url=<encoded_url>` : enregistre un clic puis redirige vers l'URL.
+- **GET** `/track/read-time/<tracking_token>?seconds=<n>` : enregistre un temps de lecture (optionnel).
+
+La config `app.tracking_base_url` doit pointer vers l'URL publique de l'application (ex. `https://mailpilot.danielcraft.fr`) pour que les liens de tracking dans les emails fonctionnent.
+
+### Statistiques globales
+
+**GET** `/api/stats`
+
+Retourne un agrégat de statistiques pour alimenter la page « Statistiques » de l'interface.
+
+**Réponse 200 :**
+```json
+{
+  "totals": {
+    "received": 120,
+    "sent": 45,
+    "unreplied": 8,
+    "conversations": 30,
+    "conversations_active": 12,
+    "pending": 3
+  },
+  "tracking": {
+    "tracked_total": 20,
+    "opened_count": 15,
+    "clicked_count": 5,
+    "open_rate": 75.0,
+    "click_rate": 33.3
+  },
+  "activity_7days": [
+    { "date": "27/01", "received": 3, "sent": 1 },
+    { "date": "28/01", "received": 5, "sent": 2 }
+  ],
+  "top_senders": [
+    { "email": "client@example.com", "name": "Client", "count": 10 }
+  ],
+  "distribution": {
+    "human": 40,
+    "robot": 15,
+    "commercial": 12
+  }
+}
+```
 
 ### Liste des conversations
 
@@ -223,7 +305,7 @@ Exporte tous les contacts en fichier vCard 3.0 (CardDAV). Réponse : fichier `.v
 
 **POST** `/api/emails/send`
 
-Envoie un email depuis l'interface (modale « Nouveau message »). Crée ou met à jour les contacts pour tous les destinataires (À, Cc, Bcc).
+Envoie un email depuis l'interface (modale « Nouveau message »). Crée ou met à jour les contacts pour tous les destinataires (À, Cc, Bcc) et injecte le tracking (pixel + liens trackés) comme pour une réponse.
 
 **Body JSON :**
 - `to` (string, requis) : Adresse(s) destinataire(s), séparées par des virgules
@@ -232,9 +314,18 @@ Envoie un email depuis l'interface (modale « Nouveau message »). Crée ou met 
 - `subject` (string, requis)
 - `body` (string, requis)
 
-**Réponse succès :** `{ "success": true }`
+**Réponse succès :**
+```json
+{
+  "success": true,
+  "sent_email_id": 42,
+  "sent_conversation_id": 10
+}
+```
 
 **Réponse erreur :** `400` ou `500` avec message.
+
+L'email envoyé apparaît immédiatement dans le dossier `Envoyés` (folder=sent) côté UI, sans attendre une éventuelle copie automatique par le serveur SMTP dans le dossier IMAP "Sent".
 
 ---
 
@@ -299,16 +390,22 @@ Récupère l'historique complet d'une conversation.
 
 **Événement :** `email_received`
 
-Émis lorsqu'un nouvel email est détecté via IMAP IDLE.
+Émis lorsqu'un nouvel email est détecté via IMAP IDLE ou lorsqu'un message existant est importé/synchronisé (INBOX, Envoyés, Spam, Corbeille).
 
 **Données :**
 ```json
 {
+  "id": 12,
   "message_id": "<message-id@example.com>",
   "subject": "Demande de devis",
+  "conversation_id": 3,
   "sender_email": "client@example.com",
   "sender_name": "Jean Dupont",
-  "received_date": "2025-01-28T10:30:00"
+  "received_date": "2025-01-28T10:30:00",
+  "is_read": false,
+  "is_replied": false,
+  "is_processed": false,
+  "folder": "inbox"
 }
 ```
 

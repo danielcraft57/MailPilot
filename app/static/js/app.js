@@ -328,7 +328,7 @@ if (formNewMessage) {
             })
             .then(function () {
                 closeNewMessageModal();
-                showToast('Message envoyé. Il apparaîtra dans Envoyés après synchronisation.', 'success');
+                showToast('Message envoyé. Il est maintenant visible dans Envoyés.', 'success');
                 if (state.currentFolder === 'sent') loadSentEmails();
             })
             .catch(function (err) {
@@ -389,6 +389,21 @@ socket.on('disconnect', () => {
 });
 
 socket.on('email_received', (data) => {
+    if (!data) return;
+    // Sécurité: si le backend envoie un event incomplet, on évite de casser l'UI
+    if (typeof data.id !== 'number') {
+        // Fallback: on rafraîchit juste le dossier courant
+        if (state.currentFolder === 'sent') loadSentEmails();
+        else if (state.currentFolder === 'spam') loadSpamEmails();
+        else if (state.currentFolder === 'trash') loadTrashEmails();
+        else if (refreshBtn) refreshBtn.click();
+        return;
+    }
+    // Ne pollue pas le dossier courant avec des events d'un autre dossier
+    const folder = (data.folder || 'inbox').toLowerCase();
+    if (folder !== (state.currentFolder || 'inbox')) {
+        return;
+    }
     addEmailToState(data);
     renderEmailList();
 });
@@ -733,6 +748,29 @@ function renderEmailList() {
                 classificationLabel = '<div class="email-classification-labels">' + labels.join('') + '</div>';
             }
         }
+
+        // Badge de tracking lu/non lu pour les emails envoyés avec tracking
+        let trackingBadgeHtml = '';
+        if (email.response && email.response.tracking_token) {
+            const opens = (email.response.tracking && email.response.tracking.opens) || 0;
+            if (opens > 0) {
+                trackingBadgeHtml = '<span class="tracking-badge tracking-badge-read" title="Email lu par le destinataire"><i class="fa-solid fa-eye"></i> Lu</span>';
+            } else {
+                trackingBadgeHtml = '<span class="tracking-badge tracking-badge-unread" title="Email non lu"><i class="fa-regular fa-eye-slash"></i> Non lu</span>';
+            }
+        }
+        // Stats de tracking (ouvertures, clics) si une réponse a été envoyée avec tracking
+        let trackingHtml = '';
+        if (email.response && email.response.tracking) {
+            const opens = email.response.tracking.opens || 0;
+            const clicks = email.response.tracking.clicks || 0;
+            if (opens > 0 || clicks > 0) {
+                const parts = [];
+                if (opens > 0) parts.push(opens + ' ouverture(s)');
+                if (clicks > 0) parts.push(clicks + ' clic(s)');
+                trackingHtml = `<div class="email-tracking-stats"><i class="fa-solid fa-chart-simple"></i> ${parts.join(', ')}</div>`;
+            }
+        }
         // Vérifier si la boîte de réponse est ouverte pour cet email
         const replyBoxOpen = state.replyBoxOpen && state.replyBoxOpen[email.id];
         
@@ -757,12 +795,14 @@ function renderEmailList() {
                     <div class="email-subject">${subject}</div>
                 </div>
                 <div class="email-meta">
+                    ${trackingBadgeHtml}
                     <span>${dateRel}</span>
                 </div>
             </div>
             ${isExpanded ? `
                 ${osintHtml}
                 <div class="conversation-thread">${conversationBodyHtml}</div>
+                ${trackingHtml}
                 ${replyBoxOpen ? `
                     <div class="reply-box" data-email-id="${email.id}">
                         <div class="reply-recipient">
@@ -896,6 +936,8 @@ function fetchEmailDetail(id) {
                     body: data.response.body,
                     is_sent: data.response.is_sent,
                     sent_date: data.response.sent_date,
+                    tracking_token: data.response.tracking_token || null,
+                    tracking: data.response.tracking || null,
                 };
             }
             if (data.classification) email.classification = data.classification;
@@ -1033,36 +1075,246 @@ function getInitials(value) {
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-// Stats
+// Stats - instances globales des graphiques pour les detruire avant recreation
+let chartActivity = null;
+let chartDistribution = null;
+
+/**
+ * Charge et affiche les statistiques completes avec graphiques.
+ */
 function loadStats() {
-    Promise.all([
-        fetch('/api/emails').then(r => r.json()).catch(() => ({ emails: [] })),
-        fetch('/api/conversations').then(r => r.json()).catch(() => ({ conversations: [] })),
-        fetch('/api/responses/pending').then(r => r.json()).catch(() => ({ responses: [] })),
-    ]).then(([emailsData, convData, respData]) => {
-        const emails = emailsData.emails || [];
-        const conversations = convData.conversations || [];
-        const pending = respData.responses || [];
-        
-        const total = emails.length;
-        const unreplied = emails.filter(e => !e.is_replied).length;
-        const statTotal = document.getElementById('stat-total-emails');
-        const statTotalSub = document.getElementById('stat-total-emails-sub');
-        if (statTotal) statTotal.textContent = total;
-        if (statTotalSub) statTotalSub.textContent = `${unreplied} sans réponse`;
-        
-        const convCount = conversations.length;
-        const active = conversations.filter(c => (c.reply_count || 0) > 0).length;
-        const statConv = document.getElementById('stat-conversations');
-        const statConvSub = document.getElementById('stat-conversations-sub');
-        if (statConv) statConv.textContent = convCount;
-        if (statConvSub) statConvSub.textContent = `${active} conversations avec réponses`;
-        
-        const statPending = document.getElementById('stat-pending-responses');
-        const statPendingSub = document.getElementById('stat-pending-responses-sub');
-        if (statPending) statPending.textContent = pending.length;
-        if (statPendingSub) statPendingSub.textContent = pending.length ? 'À valider dans le back-office' : 'Aucune en attente';
+    fetch('/api/stats')
+        .then(r => r.json())
+        .then(data => {
+            if (!data || data.error) {
+                console.error('Erreur chargement stats:', data);
+                return;
+            }
+            
+            const totals = data.totals || {};
+            const tracking = data.tracking || {};
+            const activity = data.activity_7days || [];
+            const topSenders = data.top_senders || [];
+            const distribution = data.distribution || {};
+            
+            // Cartes principales
+            const statTotal = document.getElementById('stat-total-emails');
+            const statTotalSub = document.getElementById('stat-total-emails-sub');
+            if (statTotal) statTotal.textContent = totals.received || 0;
+            if (statTotalSub) statTotalSub.textContent = (totals.unreplied || 0) + ' sans reponse';
+            
+            const statSent = document.getElementById('stat-sent-emails');
+            const statSentSub = document.getElementById('stat-sent-emails-sub');
+            if (statSent) statSent.textContent = totals.sent || 0;
+            if (statSentSub) statSentSub.textContent = 'Emails envoyes';
+            
+            const statConv = document.getElementById('stat-conversations');
+            const statConvSub = document.getElementById('stat-conversations-sub');
+            if (statConv) statConv.textContent = totals.conversations || 0;
+            if (statConvSub) statConvSub.textContent = (totals.conversations_active || 0) + ' actives';
+            
+            const statPending = document.getElementById('stat-pending-responses');
+            const statPendingSub = document.getElementById('stat-pending-responses-sub');
+            if (statPending) statPending.textContent = totals.pending || 0;
+            if (statPendingSub) statPendingSub.textContent = totals.pending ? 'A valider' : 'Aucune';
+            
+            // Stats tracking
+            const openRate = tracking.open_rate || 0;
+            const clickRate = tracking.click_rate || 0;
+            
+            const elOpenRate = document.getElementById('stat-open-rate');
+            if (elOpenRate) elOpenRate.textContent = openRate + '%';
+            
+            const elOpenedCount = document.getElementById('stat-opened-count');
+            if (elOpenedCount) elOpenedCount.textContent = tracking.opened_count || 0;
+            
+            const elTrackedTotal = document.getElementById('stat-tracked-total');
+            if (elTrackedTotal) elTrackedTotal.textContent = tracking.tracked_total || 0;
+            
+            const elOpenProgress = document.getElementById('stat-open-progress');
+            if (elOpenProgress) elOpenProgress.style.width = Math.min(openRate, 100) + '%';
+            
+            const elClickRate = document.getElementById('stat-click-rate');
+            if (elClickRate) elClickRate.textContent = clickRate + '%';
+            
+            const elClickedCount = document.getElementById('stat-clicked-count');
+            if (elClickedCount) elClickedCount.textContent = tracking.clicked_count || 0;
+            
+            const elOpenedForClick = document.getElementById('stat-opened-for-click');
+            if (elOpenedForClick) elOpenedForClick.textContent = tracking.opened_count || 0;
+            
+            const elClickProgress = document.getElementById('stat-click-progress');
+            if (elClickProgress) elClickProgress.style.width = Math.min(clickRate, 100) + '%';
+            
+            // Graphique activite 7 jours
+            renderActivityChart(activity);
+            
+            // Graphique repartition
+            renderDistributionChart(distribution);
+            
+            // Top expediteurs
+            renderTopSenders(topSenders);
+        })
+        .catch(err => {
+            console.error('Erreur stats:', err);
+        });
+}
+
+/**
+ * Affiche le graphique d'activite sur 7 jours (barres empilees).
+ * @param {Array} activity - Tableau des donnees par jour
+ */
+function renderActivityChart(activity) {
+    const canvas = document.getElementById('chart-activity');
+    if (!canvas) return;
+    
+    // Detruire le graphique existant s'il existe
+    if (chartActivity) {
+        chartActivity.destroy();
+        chartActivity = null;
+    }
+    
+    const ctx = canvas.getContext('2d');
+    const labels = activity.map(d => d.date);
+    const received = activity.map(d => d.received);
+    const sent = activity.map(d => d.sent);
+    
+    const isDark = document.body.classList.contains('theme-dark');
+    const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+    const textColor = isDark ? '#94a3b8' : '#6b7280';
+    
+    chartActivity = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: 'Recus',
+                    data: received,
+                    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.7)' : 'rgba(59, 130, 246, 0.8)',
+                    borderRadius: 4,
+                },
+                {
+                    label: 'Envoyes',
+                    data: sent,
+                    backgroundColor: isDark ? 'rgba(34, 197, 94, 0.7)' : 'rgba(34, 197, 94, 0.8)',
+                    borderRadius: 4,
+                },
+            ],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    position: 'top',
+                    align: 'end',
+                    labels: {
+                        color: textColor,
+                        usePointStyle: true,
+                        pointStyle: 'circle',
+                        padding: 16,
+                        font: { size: 12 },
+                    },
+                },
+            },
+            scales: {
+                x: {
+                    grid: { display: false },
+                    ticks: { color: textColor, font: { size: 11 } },
+                },
+                y: {
+                    beginAtZero: true,
+                    grid: { color: gridColor },
+                    ticks: { color: textColor, font: { size: 11 }, stepSize: 1 },
+                },
+            },
+        },
     });
+}
+
+/**
+ * Affiche le graphique de repartition (camembert).
+ * @param {Object} distribution - Donnees de repartition
+ */
+function renderDistributionChart(distribution) {
+    const canvas = document.getElementById('chart-distribution');
+    if (!canvas) return;
+    
+    // Detruire le graphique existant s'il existe
+    if (chartDistribution) {
+        chartDistribution.destroy();
+        chartDistribution = null;
+    }
+    
+    const ctx = canvas.getContext('2d');
+    const human = distribution.human || 0;
+    const robot = distribution.robot || 0;
+    const commercial = distribution.commercial || 0;
+    
+    const isDark = document.body.classList.contains('theme-dark');
+    const textColor = isDark ? '#94a3b8' : '#6b7280';
+    
+    chartDistribution = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+            labels: ['Humains', 'Robots', 'Commerciaux'],
+            datasets: [{
+                data: [human, robot, commercial],
+                backgroundColor: [
+                    isDark ? 'rgba(34, 197, 94, 0.8)' : 'rgba(34, 197, 94, 0.9)',
+                    isDark ? 'rgba(148, 163, 184, 0.6)' : 'rgba(107, 114, 128, 0.7)',
+                    isDark ? 'rgba(251, 191, 36, 0.8)' : 'rgba(245, 158, 11, 0.9)',
+                ],
+                borderWidth: 0,
+            }],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '60%',
+            plugins: {
+                legend: {
+                    position: 'bottom',
+                    labels: {
+                        color: textColor,
+                        usePointStyle: true,
+                        pointStyle: 'circle',
+                        padding: 16,
+                        font: { size: 12 },
+                    },
+                },
+            },
+        },
+    });
+}
+
+/**
+ * Affiche la liste des top expediteurs.
+ * @param {Array} topSenders - Liste des top expediteurs
+ */
+function renderTopSenders(topSenders) {
+    const container = document.getElementById('stat-top-senders');
+    if (!container) return;
+    
+    if (!topSenders || topSenders.length === 0) {
+        container.innerHTML = '<p class="stat-empty">Aucun expediteur pour le moment</p>';
+        return;
+    }
+    
+    container.innerHTML = topSenders.map((sender, idx) => {
+        const rankClass = idx === 0 ? 'stat-top-rank-1' : (idx === 1 ? 'stat-top-rank-2' : (idx === 2 ? 'stat-top-rank-3' : ''));
+        return `
+            <div class="stat-top-item">
+                <div class="stat-top-rank ${rankClass}">${idx + 1}</div>
+                <div class="stat-top-info">
+                    <div class="stat-top-email">${escapeHtml(sender.email)}</div>
+                    ${sender.name ? `<div class="stat-top-name">${escapeHtml(sender.name)}</div>` : ''}
+                </div>
+                <div class="stat-top-count">${sender.count} email${sender.count > 1 ? 's' : ''}</div>
+            </div>
+        `;
+    }).join('');
 }
 
 // Contacts

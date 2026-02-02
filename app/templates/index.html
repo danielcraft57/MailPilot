@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
     <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
 </head>
 <body>
@@ -112,21 +113,106 @@
                 <header class="page-header-block">
                     <h2 class="page-title-large">Statistiques</h2>
                 </header>
-                <div class="stats-grid">
-                    <div class="stat-card">
-                        <div class="stat-label">Emails totaux</div>
-                        <div id="stat-total-emails" class="stat-value">–</div>
-                        <div class="stat-sub" id="stat-total-emails-sub"></div>
+                <div class="stats-container">
+                    <!-- Cartes principales -->
+                    <div class="stats-cards-row">
+                        <div class="stat-card stat-card-primary">
+                            <div class="stat-card-icon stat-card-icon-blue">
+                                <i class="fa-solid fa-envelope"></i>
+                            </div>
+                            <div class="stat-card-content">
+                                <div class="stat-label">Emails recus</div>
+                                <div id="stat-total-emails" class="stat-value">-</div>
+                                <div class="stat-sub" id="stat-total-emails-sub"></div>
+                            </div>
+                        </div>
+                        <div class="stat-card stat-card-primary">
+                            <div class="stat-card-icon stat-card-icon-green">
+                                <i class="fa-solid fa-paper-plane"></i>
+                            </div>
+                            <div class="stat-card-content">
+                                <div class="stat-label">Emails envoyes</div>
+                                <div id="stat-sent-emails" class="stat-value">-</div>
+                                <div class="stat-sub" id="stat-sent-emails-sub"></div>
+                            </div>
+                        </div>
+                        <div class="stat-card stat-card-primary">
+                            <div class="stat-card-icon stat-card-icon-purple">
+                                <i class="fa-solid fa-comments"></i>
+                            </div>
+                            <div class="stat-card-content">
+                                <div class="stat-label">Conversations</div>
+                                <div id="stat-conversations" class="stat-value">-</div>
+                                <div class="stat-sub" id="stat-conversations-sub"></div>
+                            </div>
+                        </div>
+                        <div class="stat-card stat-card-primary">
+                            <div class="stat-card-icon stat-card-icon-orange">
+                                <i class="fa-solid fa-clock"></i>
+                            </div>
+                            <div class="stat-card-content">
+                                <div class="stat-label">En attente</div>
+                                <div id="stat-pending-responses" class="stat-value">-</div>
+                                <div class="stat-sub" id="stat-pending-responses-sub"></div>
+                            </div>
+                        </div>
                     </div>
-                    <div class="stat-card">
-                        <div class="stat-label">Conversations actives</div>
-                        <div id="stat-conversations" class="stat-value">–</div>
-                        <div class="stat-sub" id="stat-conversations-sub"></div>
+
+                    <!-- Stats de tracking -->
+                    <div class="stats-section">
+                        <h3 class="stats-section-title"><i class="fa-solid fa-chart-line"></i> Suivi des emails envoyes</h3>
+                        <div class="stats-tracking-row">
+                            <div class="stat-card stat-card-tracking">
+                                <div class="stat-tracking-header">
+                                    <span class="stat-tracking-label">Taux d'ouverture</span>
+                                    <span class="stat-tracking-badge stat-tracking-badge-green" id="stat-open-rate">-%</span>
+                                </div>
+                                <div class="stat-tracking-details">
+                                    <span id="stat-opened-count">0</span> ouverts / <span id="stat-tracked-total">0</span> suivis
+                                </div>
+                                <div class="stat-progress-bar">
+                                    <div class="stat-progress-fill stat-progress-green" id="stat-open-progress" style="width: 0%"></div>
+                                </div>
+                            </div>
+                            <div class="stat-card stat-card-tracking">
+                                <div class="stat-tracking-header">
+                                    <span class="stat-tracking-label">Taux de clic</span>
+                                    <span class="stat-tracking-badge stat-tracking-badge-blue" id="stat-click-rate">-%</span>
+                                </div>
+                                <div class="stat-tracking-details">
+                                    <span id="stat-clicked-count">0</span> cliques / <span id="stat-opened-for-click">0</span> ouverts
+                                </div>
+                                <div class="stat-progress-bar">
+                                    <div class="stat-progress-fill stat-progress-blue" id="stat-click-progress" style="width: 0%"></div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
-                    <div class="stat-card">
-                        <div class="stat-label">Réponses en attente de validation</div>
-                        <div id="stat-pending-responses" class="stat-value">–</div>
-                        <div class="stat-sub" id="stat-pending-responses-sub"></div>
+
+                    <!-- Graphiques -->
+                    <div class="stats-charts-row">
+                        <div class="stat-card stat-card-chart">
+                            <h4 class="stat-chart-title"><i class="fa-solid fa-chart-bar"></i> Activite sur 7 jours</h4>
+                            <div class="stat-chart-container">
+                                <canvas id="chart-activity"></canvas>
+                            </div>
+                        </div>
+                        <div class="stat-card stat-card-chart">
+                            <h4 class="stat-chart-title"><i class="fa-solid fa-chart-pie"></i> Repartition</h4>
+                            <div class="stat-chart-container stat-chart-container-pie">
+                                <canvas id="chart-distribution"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Top expediteurs -->
+                    <div class="stats-section">
+                        <h3 class="stats-section-title"><i class="fa-solid fa-users"></i> Top expediteurs</h3>
+                        <div class="stat-card">
+                            <div id="stat-top-senders" class="stat-top-list">
+                                <p class="stat-empty">Chargement...</p>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </section>

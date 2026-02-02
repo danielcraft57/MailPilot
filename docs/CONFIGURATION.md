@@ -134,9 +134,12 @@ app:
   debug: false
   secret_key: ""  # Générer avec: python -c "import secrets; print(secrets.token_hex(16))"
   restrict_to_local_network: true  # En prod : accès réservé au réseau 192.168.x.x ; les autres voient la page "Accès restreint"
+  tracking_base_url: "https://mailpilot.danielcraft.fr"
 ```
 
 **Restriction réseau local :** Si `restrict_to_local_network: true`, seules les IP du réseau 192.168.0.0/16 et localhost (127.0.0.0/8) peuvent accéder à l'application. Les autres reçoivent une page "Accès restreint" (HTTP 403). En dev, laisser à `false`.
+
+**Tracking des emails :** `tracking_base_url` doit pointer vers l'URL publique de l'instance (ex. domaine derrière Nginx). C'est cette URL qui est utilisée pour générer les liens `/track/pixel/...` et `/track/click/...` injectés dans les emails (réponses et nouveaux messages). En dev, utiliser typiquement `http://localhost:5000`.
 
 **Génération de secret_key :**
 ```bash

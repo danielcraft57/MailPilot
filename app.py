@@ -63,6 +63,7 @@ app = Flask(
     static_folder=str(STATIC_DIR),
 )
 app.config['SECRET_KEY'] = config.get('app', {}).get('secret_key', os.urandom(24).hex())
+app.config['MAILPILOT_CONFIG'] = config
 
 # Configuration base de données
 db_url = config.get('database', {}).get('url', 'sqlite:///mailpilot.db')
@@ -71,7 +72,7 @@ engine = create_engine(db_url)
 # Importer la Base unique et tous les modèles
 from app.models.base import Base
 # Importer les modèles pour qu'ils soient enregistrés dans Base.metadata
-from app.models import Email, Conversation, EmailThread, Response, ResponseTemplate, EmailClassification, Contact
+from app.models import Email, Conversation, EmailThread, Response, ResponseTemplate, EmailClassification, Contact, EmailTrackingEvent
 
 # Créer toutes les tables (SQLAlchemy gère automatiquement l'ordre des dépendances)
 Base.metadata.create_all(engine)
@@ -120,6 +121,9 @@ def _client_ip_allowed():
 def restrict_to_local_network():
     """Bloque l'accès si l'IP n'est pas dans le réseau local (192.168) et renvoie la page Accès restreint."""
     try:
+        # Les routes /track/ doivent rester accessibles (pixel et clics appelés par les destinataires externes)
+        if request.path.startswith('/track/'):
+            return None
         if _client_ip_allowed():
             return None
         return render_template('restricted.html'), 403
@@ -186,68 +190,99 @@ class MailboxSyncThread:
                     time.sleep(60)
                     continue
 
-                # Sync dossier Envoyés: importer les réponses envoyées depuis Gmail (ou autre client)
-                # pour les rattacher à la même conversation
-                try:
-                    sent_data_list = self.mail_service.fetch_emails(
-                        folder=self.mail_service.sent_folder,
-                        limit=50,
-                        unread_only=False,
-                    )
-                    if sent_data_list:
+                def _sync_folder_import(folder_name: str, normalized_folder: str, label: str, mark_sent: bool = False, mark_processed: bool = False):
+                    """
+                    Importe des emails depuis un dossier IMAP (best-effort) et notifie le front.
+                    """
+                    try:
+                        data_list = self.mail_service.fetch_emails(
+                            folder=folder_name,
+                            limit=80,
+                            unread_only=False,
+                        )
+                        if not data_list:
+                            return
+
                         conv_service = ConversationService(db)
-                        for data in sent_data_list:
+                        for data in data_list:
                             msg_id = data.get('message_id')
                             if not msg_id:
                                 continue
                             if db.query(Email).filter_by(message_id=msg_id).first():
                                 continue
-                            data['folder'] = 'sent'
-                            data['is_replied'] = True
-                            data['sent_date'] = data.get('received_date')
+
+                            data['folder'] = normalized_folder
+                            if mark_sent:
+                                data['is_replied'] = True
+                                data['sent_date'] = data.get('received_date')
+                            if mark_processed:
+                                data['is_processed'] = True
+
+                            conv_id = None
                             try:
                                 conv = conv_service.get_or_create_conversation(data)
-                                # Si on a déjà créé un Email "mailpilot-xxx" pour ce envoi (depuis l'UI),
-                                # mettre à jour son message_id au lieu de dupliquer
-                                from datetime import timedelta
-                                from app.utils.datetime_utils import now_paris
-                                cutoff = now_paris() - timedelta(minutes=5)
-                                existing = (
-                                    db.query(Email)
-                                    .filter(
-                                        Email.conversation_id == conv.id,
-                                        Email.message_id.like('mailpilot-%'),
-                                        Email.received_date >= cutoff,
+
+                                # Cas particulier Envoyés:
+                                # si on a déjà créé un Email "mailpilot-xxx" depuis l'UI, on remplace son message_id
+                                if normalized_folder == 'sent':
+                                    from datetime import timedelta
+                                    from app.utils.datetime_utils import now_paris
+                                    cutoff = now_paris() - timedelta(minutes=5)
+                                    existing = (
+                                        db.query(Email)
+                                        .filter(
+                                            Email.conversation_id == conv.id,
+                                            Email.message_id.like('mailpilot-%'),
+                                            Email.received_date >= cutoff,
+                                        )
+                                        .order_by(Email.received_date.desc())
+                                        .first()
                                     )
-                                    .order_by(Email.received_date.desc())
-                                    .first()
-                                )
-                                if existing:
-                                    existing.message_id = msg_id
-                                    db.commit()
-                                    conv_id = conv.id
-                                else:
-                                    conv_service.add_email_to_conversation(conv, data)
-                                    db.commit()
-                                    conv_id = getattr(conv, 'id', None)
-                                    # Créer ou mettre à jour les contacts expéditeur / destinataire (tâche Celery)
-                                    try:
-                                        from app.tasks.contact_tasks import upsert_contact_task
-                                        if data.get('sender_email'):
-                                            upsert_contact_task.delay(data.get('sender_email'), display_name=data.get('sender_name'))
-                                        if data.get('recipient_email'):
-                                            upsert_contact_task.delay(data.get('recipient_email'), display_name=data.get('recipient_name'))
-                                    except Exception:
-                                        pass
-                                if conv_id:
-                                    try:
-                                        self.socketio.emit('conversation_updated', {'conversation_id': conv_id})
-                                    except Exception:
-                                        pass
+                                    if existing:
+                                        existing.message_id = msg_id
+                                        db.commit()
+                                        conv_id = conv.id
+                                        continue
+
+                                row = conv_service.add_email_to_conversation(conv, data)
+                                db.commit()
+                                conv_id = getattr(conv, 'id', None)
+
+                                # Notifier le front avec un payload complet (id, folder, etc.)
+                                try:
+                                    self.socketio.emit('email_received', {
+                                        'id': row.id,
+                                        'message_id': row.message_id,
+                                        'subject': row.subject,
+                                        'conversation_id': row.conversation_id,
+                                        'sender_email': (row.sender_identity.email if row.sender_identity else ''),
+                                        'sender_name': (row.sender_identity.display_name if row.sender_identity else ''),
+                                        'received_date': row.received_date.isoformat() if row.received_date else None,
+                                        'is_read': row.is_read,
+                                        'is_replied': row.is_replied,
+                                        'is_processed': row.is_processed,
+                                        'folder': (row.folder or normalized_folder),
+                                    })
+                                except Exception:
+                                    pass
+
                             except IntegrityError:
                                 db.rollback()
-                except Exception as e:
-                    logger.debug(f"Sync dossier Envoyés: {e}")
+
+                            if conv_id:
+                                try:
+                                    self.socketio.emit('conversation_updated', {'conversation_id': conv_id})
+                                except Exception:
+                                    pass
+                    except Exception as e:
+                        logger.debug(f"Sync dossier {label}: {e}")
+
+                # Sync multi-dossiers: Envoyés / Spam / Corbeille
+                _sync_folder_import(self.mail_service.sent_folder, 'sent', 'Envoyés', mark_sent=True, mark_processed=False)
+                if getattr(self.mail_service, 'spam_folder', None):
+                    _sync_folder_import(self.mail_service.spam_folder, 'spam', 'Spam', mark_sent=False, mark_processed=False)
+                if getattr(self.mail_service, 'trash_folder', None):
+                    _sync_folder_import(self.mail_service.trash_folder, 'trash', 'Corbeille', mark_sent=False, mark_processed=True)
 
                 # On ne prend que les derniers emails pour limiter la charge
                 emails = (
@@ -347,19 +382,28 @@ def on_new_email(email_data):
         
         logger.debug(f"Nouvel email reçu: {email_data.get('subject')}")
         
-        # Émettre via WebSocket
-        socketio.emit('email_received', {
-            'message_id': message_id,
-            'subject': email_data.get('subject'),
-            'sender_email': email_data.get('sender_email'),
-            'sender_name': email_data.get('sender_name'),
-            'received_date': email_data.get('received_date').isoformat() if email_data.get('received_date') else None,
-        })
-        
         # Ajouter l'email à la base de données
         conversation_service = ConversationService(db)
         conversation = conversation_service.get_or_create_conversation(email_data)
         email = conversation_service.add_email_to_conversation(conversation, email_data)
+
+        # Émettre via WebSocket (avec l'id DB, indispensable côté front)
+        try:
+            socketio.emit('email_received', {
+                'id': email.id,
+                'message_id': email.message_id,
+                'subject': email.subject,
+                'conversation_id': email.conversation_id,
+                'sender_email': (email.sender_identity.email if email.sender_identity else ''),
+                'sender_name': (email.sender_identity.display_name if email.sender_identity else ''),
+                'received_date': email.received_date.isoformat() if email.received_date else None,
+                'is_read': email.is_read,
+                'is_replied': email.is_replied,
+                'is_processed': email.is_processed,
+                'folder': (email.folder or 'inbox'),
+            })
+        except Exception:
+            pass
         
         # Créer ou mettre à jour le contact expéditeur (tâche Celery)
         try:
@@ -450,6 +494,29 @@ def initialize_services():
             logger.info("Tâche Celery de chargement initial planifiée")
         except Exception as e:
             logger.error(f"Impossible de planifier la tâche initial_mailbox_load_task: {e}")
+
+        # Fallback dev-friendly: si la DB est vide au démarrage, on exécute aussi l'import initial
+        # directement dans un thread (utile quand Celery n'est pas lancé).
+        def _initial_import_fallback():
+            from app.models.email import Email
+            try:
+                db = SessionLocal()
+                try:
+                    if db.query(Email).count() > 0:
+                        return
+                finally:
+                    db.close()
+                from app.tasks.email_tasks import initial_mailbox_load_task as _import_task
+                _import_task()
+                logger.info("Import initial exécuté en fallback (thread)")
+            except Exception as e:
+                logger.debug(f"Fallback import initial: {e}")
+
+        try:
+            t = threading.Thread(target=_initial_import_fallback, daemon=True)
+            t.start()
+        except Exception:
+            pass
 
         # Monitoring temps réel
         imap_monitor = IMAPMonitor(mail_service, on_new_email)

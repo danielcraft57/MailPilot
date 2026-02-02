@@ -2,15 +2,20 @@
 Routes API REST pour MailPilot
 """
 
-from flask import Flask, jsonify, request, render_template
+from flask import Flask, jsonify, request, render_template, send_file, redirect
+from flask import current_app
 from sqlalchemy.orm import Session
 from typing import Dict, Any
 from loguru import logger
 from flask import Response as FlaskResponse
+import io
+from urllib.parse import unquote
+
 from app.models.email import Email, Conversation
 from app.models.response import Response
 from app.models.email_classification import EmailClassification
 from app.models.contact import Contact
+from app.models.email_tracking import EmailTrackingEvent
 from app.services.contact_service import ContactService
 from pathlib import Path
 import yaml
@@ -39,7 +44,269 @@ def register_routes(app: Flask, db_session_factory):
     def health():
         """Endpoint de santé"""
         return jsonify({'status': 'ok', 'service': 'mailpilot'})
-    
+
+    @app.route('/api/stats', methods=['GET'])
+    def get_stats():
+        """
+        Statistiques completes pour le dashboard.
+        Retourne les compteurs, tracking global, activite sur 7 jours, top expediteurs.
+        """
+        from sqlalchemy import func
+        from datetime import datetime, timedelta
+        
+        db = db_session_factory()
+        try:
+            # Compteurs de base
+            total_received = db.query(Email).filter(Email.folder == 'inbox').count()
+            total_sent = db.query(Email).filter(Email.folder == 'sent').count()
+            unreplied = db.query(Email).filter(Email.folder == 'inbox', Email.is_replied == False).count()
+            
+            # Conversations
+            conv_count = db.query(Conversation).count()
+            conv_active = db.query(Conversation).join(Email).filter(Email.is_replied == True).distinct().count()
+            
+            # Reponses en attente
+            pending_count = db.query(Response).filter(Response.is_sent == False).count()
+            
+            # Stats de tracking global
+            tracked_responses = db.query(Response).filter(Response.tracking_token.isnot(None), Response.is_sent == True).all()
+            tracked_total = len(tracked_responses)
+            opened_count = 0
+            clicked_count = 0
+            
+            for resp in tracked_responses:
+                opens = db.query(EmailTrackingEvent).filter_by(response_id=resp.id, event_type='open').count()
+                clicks = db.query(EmailTrackingEvent).filter_by(response_id=resp.id, event_type='click').count()
+                if opens > 0:
+                    opened_count += 1
+                if clicks > 0:
+                    clicked_count += 1
+            
+            open_rate = round((opened_count / tracked_total * 100), 1) if tracked_total > 0 else 0
+            click_rate = round((clicked_count / opened_count * 100), 1) if opened_count > 0 else 0
+            
+            # Activite sur 7 jours
+            today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+            activity_7days = []
+            for i in range(6, -1, -1):
+                day_start = today - timedelta(days=i)
+                day_end = day_start + timedelta(days=1)
+                
+                received = db.query(Email).filter(
+                    Email.folder == 'inbox',
+                    Email.received_date >= day_start,
+                    Email.received_date < day_end
+                ).count()
+                
+                sent = db.query(Email).filter(
+                    Email.folder == 'sent',
+                    Email.received_date >= day_start,
+                    Email.received_date < day_end
+                ).count()
+                
+                activity_7days.append({
+                    'date': day_start.strftime('%d/%m'),
+                    'received': received,
+                    'sent': sent,
+                })
+            
+            # Top 5 expediteurs
+            from app.models.identity import Identity
+
+            top_senders_query = (
+                db.query(
+                    Identity.email,
+                    Identity.display_name,
+                    func.count(Email.id).label('count'),
+                )
+                .join(Email, Email.sender_identity_id == Identity.id)
+                .filter(Email.folder == 'inbox')
+                .group_by(Identity.id)
+                .order_by(func.count(Email.id).desc())
+                .limit(5)
+                .all()
+            )
+            
+            top_senders = [
+                {
+                    'email': s.email,
+                    'name': s.display_name or '',
+                    'count': s.count,
+                }
+                for s in top_senders_query
+            ]
+            
+            # Repartition (human/robot, commercial, autres)
+            human_count = db.query(Email).join(Conversation).join(EmailClassification)\
+                .filter(EmailClassification.sender_type == 'human', Email.folder == 'inbox').count()
+            robot_count = db.query(Email).join(Conversation).join(EmailClassification)\
+                .filter(EmailClassification.sender_type == 'robot', Email.folder == 'inbox').count()
+            commercial_count = db.query(Email).join(Conversation).join(EmailClassification)\
+                .filter(EmailClassification.is_commercial == True, Email.folder == 'inbox').count()
+            
+            return jsonify({
+                'totals': {
+                    'received': total_received,
+                    'sent': total_sent,
+                    'unreplied': unreplied,
+                    'conversations': conv_count,
+                    'conversations_active': conv_active,
+                    'pending': pending_count,
+                },
+                'tracking': {
+                    'tracked_total': tracked_total,
+                    'opened_count': opened_count,
+                    'clicked_count': clicked_count,
+                    'open_rate': open_rate,
+                    'click_rate': click_rate,
+                },
+                'activity_7days': activity_7days,
+                'top_senders': top_senders,
+                'distribution': {
+                    'human': human_count,
+                    'robot': robot_count,
+                    'commercial': commercial_count,
+                },
+            })
+        finally:
+            db.close()
+
+    # --- Tracking des emails envoyés (pixel ouverture, clics) ---
+    # Ces routes sont accessibles sans restriction IP (appelées par les destinataires)
+
+    @app.route('/track/pixel/<tracking_token>', methods=['GET'])
+    def track_pixel(tracking_token: str):
+        """
+        Pixel invisible pour enregistrer l'ouverture d'un email.
+        Retourne une image 1x1 transparente.
+        """
+        db = db_session_factory()
+        try:
+            response = db.query(Response).filter_by(tracking_token=tracking_token).first()
+            if not response:
+                logger.warning(f"Tracking pixel: token inconnu {tracking_token[:10]}...")
+            else:
+                ip_address = request.remote_addr or request.headers.get('X-Forwarded-For', '').split(',')[0].strip()
+                user_agent = request.headers.get('User-Agent', '') or ''
+                event = EmailTrackingEvent(
+                    response_id=response.id,
+                    tracking_token=tracking_token,
+                    event_type='open',
+                    event_data=None,
+                    ip_address=ip_address or None,
+                    user_agent=user_agent[:500] if user_agent else None,
+                )
+                db.add(event)
+                db.commit()
+        except Exception as e:
+            logger.error(f"Erreur tracking pixel: {e}")
+            db.rollback()
+        finally:
+            db.close()
+        img = io.BytesIO()
+        img.write(b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xdb\x00\x00\x00\x00IEND\xaeB`\x82')
+        img.seek(0)
+        return send_file(img, mimetype='image/png')
+
+    @app.route('/track/click/<tracking_token>', methods=['GET'])
+    def track_click(tracking_token: str):
+        """
+        Redirection pour enregistrer un clic sur un lien dans l'email, puis rediriger vers l'URL cible.
+        """
+        url = request.args.get('url', '')
+        db = db_session_factory()
+        try:
+            response = db.query(Response).filter_by(tracking_token=tracking_token).first()
+            if response and url:
+                ip_address = request.remote_addr or request.headers.get('X-Forwarded-For', '').split(',')[0].strip()
+                user_agent = request.headers.get('User-Agent', '') or ''
+                event = EmailTrackingEvent(
+                    response_id=response.id,
+                    tracking_token=tracking_token,
+                    event_type='click',
+                    event_data={'url': url},
+                    ip_address=ip_address or None,
+                    user_agent=user_agent[:500] if user_agent else None,
+                )
+                db.add(event)
+                db.commit()
+        except Exception as e:
+            logger.error(f"Erreur tracking click: {e}")
+            db.rollback()
+        finally:
+            db.close()
+        if url:
+            return redirect(unquote(url), code=302)
+        return redirect('/', code=302)
+
+    @app.route('/track/read-time/<tracking_token>', methods=['GET'])
+    def track_read_time(tracking_token: str):
+        """
+        Enregistre un temps de lecture (en secondes). Optionnel : appelé par un script dans l'email.
+        Paramètre : seconds (query)
+        """
+        seconds = request.args.get('seconds', type=float)
+        if seconds is None or seconds < 0:
+            return ('', 204)
+        db = db_session_factory()
+        try:
+            response = db.query(Response).filter_by(tracking_token=tracking_token).first()
+            if response:
+                ip_address = request.remote_addr or request.headers.get('X-Forwarded-For', '').split(',')[0].strip()
+                user_agent = request.headers.get('User-Agent', '') or ''
+                event = EmailTrackingEvent(
+                    response_id=response.id,
+                    tracking_token=tracking_token,
+                    event_type='read_time',
+                    event_data={'read_time': seconds},
+                    ip_address=ip_address or None,
+                    user_agent=user_agent[:500] if user_agent else None,
+                )
+                db.add(event)
+                db.commit()
+        except Exception as e:
+            logger.error(f"Erreur tracking read_time: {e}")
+            db.rollback()
+        finally:
+            db.close()
+        return ('', 204)
+
+    @app.route('/api/tracking/response/<int:response_id>', methods=['GET'])
+    def get_response_tracking(response_id: int):
+        """
+        Statistiques de tracking pour une réponse envoyée (ouvertures, clics, temps de lecture).
+        """
+        db = db_session_factory()
+        try:
+            response = db.query(Response).filter_by(id=response_id).first()
+            if not response:
+                return jsonify({'error': 'Response not found'}), 404
+            events = db.query(EmailTrackingEvent).filter_by(response_id=response_id).order_by(EmailTrackingEvent.created_at).all()
+            by_type = {}
+            for e in events:
+                if e.event_type not in by_type:
+                    by_type[e.event_type] = {'count': 0, 'first_at': None, 'last_at': None}
+                by_type[e.event_type]['count'] += 1
+                if by_type[e.event_type]['first_at'] is None:
+                    by_type[e.event_type]['first_at'] = e.created_at.isoformat() if e.created_at else None
+                by_type[e.event_type]['last_at'] = e.created_at.isoformat() if e.created_at else None
+            opens = by_type.get('open', {}).get('count', 0)
+            clicks = by_type.get('click', {}).get('count', 0)
+            read_times = [e.event_data.get('read_time') for e in events if e.event_type == 'read_time' and e.event_data and isinstance(e.event_data, dict)]
+            avg_read_time = sum(read_times) / len(read_times) if read_times else None
+            return jsonify({
+                'response_id': response_id,
+                'total_opens': opens,
+                'total_clicks': clicks,
+                'avg_read_time': avg_read_time,
+                'first_open': by_type.get('open', {}).get('first_at'),
+                'last_open': by_type.get('open', {}).get('last_at'),
+                'events_by_type': by_type,
+                'events_count': len(events),
+            })
+        finally:
+            db.close()
+
     @app.route('/api/emails', methods=['GET'])
     def get_emails():
         """Récupère la liste des emails (inbox / envoyés / corbeille)."""
@@ -320,15 +587,61 @@ def register_routes(app: Flask, db_session_factory):
 
             if response_obj:
                 response = response_obj
+                tracking_opens = 0
+                tracking_clicks = 0
+                if response.tracking_token:
+                    tracking_opens = db.query(EmailTrackingEvent).filter_by(response_id=response.id, event_type='open').count()
+                    tracking_clicks = db.query(EmailTrackingEvent).filter_by(response_id=response.id, event_type='click').count()
                 email_data['response'] = {
                     'id': response.id,
                     'subject': response.subject,
                     'body': response.body_text,
                     'is_sent': response.is_sent,
                     'sent_date': response.sent_date.isoformat() if response.sent_date else None,
+                    'tracking_token': response.tracking_token,
+                    'tracking': {
+                        'opens': tracking_opens,
+                        'clicks': tracking_clicks,
+                    } if response.tracking_token else None,
                 }
-            
+
             return jsonify(email_data)
+        finally:
+            db.close()
+
+    @app.route('/api/emails/<int:email_id>/tracking', methods=['GET'])
+    def get_email_tracking(email_id: int):
+        """
+        Statistiques de tracking pour la réponse envoyée à cet email (ouvertures, clics, temps de lecture).
+        """
+        db = db_session_factory()
+        try:
+            response = db.query(Response).filter_by(email_id=email_id).first()
+            if not response:
+                return jsonify({'email_id': email_id, 'total_opens': 0, 'total_clicks': 0, 'avg_read_time': None, 'message': 'Aucune réponse envoyée'})
+            events = db.query(EmailTrackingEvent).filter_by(response_id=response.id).order_by(EmailTrackingEvent.created_at).all()
+            by_type = {}
+            for e in events:
+                if e.event_type not in by_type:
+                    by_type[e.event_type] = {'count': 0, 'first_at': None, 'last_at': None}
+                by_type[e.event_type]['count'] += 1
+                if by_type[e.event_type]['first_at'] is None:
+                    by_type[e.event_type]['first_at'] = e.created_at.isoformat() if e.created_at else None
+                by_type[e.event_type]['last_at'] = e.created_at.isoformat() if e.created_at else None
+            opens = by_type.get('open', {}).get('count', 0)
+            clicks = by_type.get('click', {}).get('count', 0)
+            read_times = [e.event_data.get('read_time') for e in events if e.event_type == 'read_time' and e.event_data and isinstance(e.event_data, dict)]
+            avg_read_time = sum(read_times) / len(read_times) if read_times else None
+            return jsonify({
+                'email_id': email_id,
+                'response_id': response.id,
+                'total_opens': opens,
+                'total_clicks': clicks,
+                'avg_read_time': avg_read_time,
+                'first_open': by_type.get('open', {}).get('first_at'),
+                'last_open': by_type.get('open', {}).get('last_at'),
+                'events_by_type': by_type,
+            })
         finally:
             db.close()
 
@@ -596,8 +909,14 @@ Pouvez-vous me donner plus de détails ?"""
         """
         Envoie un nouveau message (pas une réponse).
         Body JSON: to (requis), cc?, bcc?, subject, body.
-        L'email apparaîtra dans Envoyés après la prochaine sync IMAP du dossier Sent.
+        Crée aussi un Email (folder=sent) en base pour l'afficher immédiatement dans l'UI,
+        même si le serveur SMTP n'enregistre pas automatiquement une copie dans le dossier IMAP "Envoyés".
         """
+        from app.utils.datetime_utils import now_paris
+        from uuid import uuid4
+        from app.services.conversation_service import ConversationService
+        from app.services.email_tracker import EmailTracker
+
         payload = request.get_json(silent=True) or {}
         to_email = (payload.get('to') or '').strip()
         cc = (payload.get('cc') or '').strip() or None
@@ -611,9 +930,82 @@ Pouvez-vous me donner plus de détails ?"""
         config_path = Path(__file__).parent.parent.parent / 'config' / 'config.yaml'
         from app.services.mail_service import MailService
         mail_service = MailService(str(config_path))
-        ok = mail_service.send_email(to_email=to_email, subject=subject, body=body, cc=cc, bcc=bcc)
+
+        # Tracking (pixel + liens trackés) pour les nouveaux messages
+        tracking_base_url = current_app.config.get('MAILPILOT_CONFIG', {}).get('app', {}).get('tracking_base_url') or request.url_root.rstrip('/')
+        tracker = EmailTracker(base_url=tracking_base_url)
+        tracking_token = tracker.generate_tracking_token()
+        body_html = tracker.text_to_html(body)
+        body_html = tracker.process_email_content(body_html, tracking_token)
+
+        ok = mail_service.send_email(
+            to_email=to_email,
+            subject=subject,
+            body=body,
+            body_html=body_html,
+            cc=cc,
+            bcc=bcc,
+        )
         if not ok:
             return jsonify({'error': "Échec de l'envoi"}), 500
+
+        # Créer un Email "sent" en base pour affichage immédiat (best-effort).
+        # On génère un message_id interne (pas celui du serveur SMTP).
+        sent_email_id = None
+        sent_conversation_id = None
+        try:
+            db = db_session_factory()
+            try:
+                from app.models.response import Response
+
+                conversation_service = ConversationService(db)
+                now = now_paris()
+                sent_message_id = 'mailpilot-' + uuid4().hex
+
+                # Pour la conversation / identité, on prend la 1ère adresse de "to"
+                # (sinon on se retrouve avec une "identité" contenant des virgules).
+                first_to = (to_email.split(',')[0] or '').strip()
+
+                email_data = {
+                    'message_id': sent_message_id,
+                    'thread_id': sent_message_id,
+                    'in_reply_to': None,
+                    'sender_email': (mail_service.username or '').strip(),
+                    'sender_name': None,
+                    'recipient_email': first_to,
+                    'recipient_name': None,
+                    'subject': subject,
+                    'body_text': body,
+                    'body_html': body_html,
+                    'received_date': now,
+                    'folder': 'sent',
+                    'headers': {},
+                }
+
+                conv = conversation_service.get_or_create_conversation(email_data)
+                row = conversation_service.add_email_to_conversation(conv, email_data)
+                sent_email_id = getattr(row, 'id', None)
+                sent_conversation_id = getattr(row, 'conversation_id', None)
+
+                # Stocker la "réponse" associée (même mécanique que pour reply)
+                if sent_email_id is not None:
+                    response = db.query(Response).filter_by(email_id=sent_email_id).first()
+                    if not response:
+                        response = Response(email_id=sent_email_id)
+                        db.add(response)
+                    response.subject = subject
+                    response.body_text = body
+                    response.body_html = body_html
+                    response.tracking_token = tracking_token
+                    response.is_approved = True
+                    response.is_sent = True
+                    response.sent_date = now
+                    db.commit()
+            finally:
+                db.close()
+        except Exception as e:
+            logger.warning(f"Impossible d'enregistrer l'email envoye en base (best-effort): {e}")
+
         # Créer ou mettre à jour les contacts pour to, cc, bcc (tâche Celery)
         try:
             from app.tasks.contact_tasks import upsert_contact_task
@@ -626,7 +1018,11 @@ Pouvez-vous me donner plus de détails ?"""
                 upsert_contact_task.delay(addr)
         except Exception:
             pass
-        return jsonify({'success': True})
+        return jsonify({
+            'success': True,
+            'sent_email_id': sent_email_id,
+            'sent_conversation_id': sent_conversation_id,
+        })
 
     @app.route('/api/emails/<int:email_id>/reply', methods=['POST'])
     def reply_to_email(email_id: int):
@@ -634,13 +1030,14 @@ Pouvez-vous me donner plus de détails ?"""
         Envoie une réponse à un email (réponse inline depuis l'UI).
         Crée aussi un Email (folder=sent) dans la conversation pour que toutes
         les réponses s'affichent à la suite (plusieurs réponses = plusieurs messages).
-
+        Injecte le tracking (pixel ouverture, liens trackés) dans le HTML envoyé.
         Body JSON:
         - body: str
         - subject: str (optionnel)
         """
         from app.utils.datetime_utils import now_paris
         from uuid import uuid4
+        from app.services.email_tracker import EmailTracker
 
         payload = request.get_json(silent=True) or {}
         body = (payload.get('body') or '').strip()
@@ -659,10 +1056,17 @@ Pouvez-vous me donner plus de détails ?"""
             mail_service = MailService(str(config_path))
 
             subject = subject_override or (f"Re: {email.subject}" if email.subject else "Re:")
+            tracking_base_url = current_app.config.get('MAILPILOT_CONFIG', {}).get('app', {}).get('tracking_base_url') or request.url_root.rstrip('/')
+            tracker = EmailTracker(base_url=tracking_base_url)
+            tracking_token = tracker.generate_tracking_token()
+            body_html = tracker.text_to_html(body)
+            body_html = tracker.process_email_content(body_html, tracking_token)
+
             ok = mail_service.send_email(
                 to_email=(email.sender_identity.email if email.sender_identity else ''),
                 subject=subject,
                 body=body,
+                body_html=body_html,
                 reply_to_message_id=email.message_id,
             )
             if not ok:
@@ -672,13 +1076,15 @@ Pouvez-vous me donner plus de détails ?"""
             email.is_replied = True
             email.is_read = True
 
-            # Stocker la réponse en base (one-to-one) pour compat
+            # Stocker la réponse en base (one-to-one) avec token de tracking
             response = db.query(Response).filter_by(email_id=email.id).first()
             if not response:
                 response = Response(email_id=email.id)
                 db.add(response)
             response.subject = subject
             response.body_text = body
+            response.body_html = body_html
+            response.tracking_token = tracking_token
             response.is_approved = True
             response.is_sent = True
             response.sent_date = now_paris()

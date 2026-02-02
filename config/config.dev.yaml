@@ -73,6 +73,7 @@ app:
   debug: true  # Debug activé en dev
   secret_key: ""  # À générer avec secrets.token_hex(16)
   restrict_to_local_network: false  # Pas de restriction en dev
+  tracking_base_url: "http://localhost:5000"  # URL pour les liens de tracking (dev)
 
 # Configuration Celery
 celery:

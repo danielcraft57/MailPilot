@@ -69,6 +69,7 @@ app:
   port: 5000
   debug: false
   secret_key: ""  # À générer avec secrets.token_hex(16)
+  tracking_base_url: "https://mailpilot.danielcraft.fr"  # URL publique pour le tracking (pixel, clics)
 
 # Configuration Celery
 celery:

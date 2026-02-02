@@ -72,6 +72,7 @@ app:
   debug: false  # Debug désactivé en prod
   secret_key: ""  # À générer avec secrets.token_hex(16)
   restrict_to_local_network: true  # Accès réservé au réseau 192.168.x.x ; les autres voient la page "Accès restreint"
+  tracking_base_url: "https://mailpilot.danielcraft.fr"  # URL publique pour les liens de tracking (pixel, clics)
 
 # Configuration Celery (node11 : worker adapté Pi, logs dans /var/log/mailpilot/celery.log)
 celery:
