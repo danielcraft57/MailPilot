@@ -45,11 +45,31 @@ Les noms d’hôtes et l’utilisateur de déploiement ne doivent pas être comm
 
 1. Copier `scripts/deploy.targets.example` vers `scripts/deploy.targets`.
 2. Renseigner dans `scripts/deploy.targets` les valeurs réelles (serveur, utilisateur, chemin). Ce fichier est listé dans `.gitignore`.
-3. Lancer le déploiement : `./scripts/deploy.sh prod` (le script charge `deploy.targets` s’il existe).
+3. Lancer le déploiement : `./scripts/deploy.sh prod` (Linux/Mac). Sous Windows PowerShell : `.\scripts\deploy.ps1 -Environment prod -Server <host> -User <user> -RemotePath /opt/mailpilot` (ex. `-Server node11.lan -User pi`) ; en cas de modifications non commitées, le script continue sans confirmation. Le script Bash charge `deploy.targets` s’il existe.
 
 **Après un SCP de config.prod.yaml sur le serveur** : le fichier copié contient un placeholder pour la BDD. Réinjecter le mot de passe depuis `.dbpass` puis redémarrer.
 
 - Si le dossier `scripts/` est présent sur le serveur : `cd /opt/mailpilot && source venv/bin/activate && python scripts/update-config-dbpass.py && sudo systemctl restart mailpilot`
 - Si `scripts/` est absent (déploiement partiel) : copier depuis ta machine le script `scripts/fix-dbpass-on-server.py` vers le serveur (ex. `/tmp/fix-dbpass.py`), puis sur le serveur : `cd /opt/mailpilot && source venv/bin/activate && python3 /tmp/fix-dbpass.py && sudo systemctl restart mailpilot`
 
-Voir aussi `docs/TROUBLESHOOTING.md` (section 502 Bad Gateway / mot de passe PostgreSQL) et `scripts/README.md` pour les options complètes de `deploy.sh` et l’installation initiale sur le serveur applicatif (Redis, PostgreSQL, OSINT, systemd).
+## Migrations base de données (PostgreSQL)
+
+Lors d'une mise à jour qui ajoute des colonnes ou tables, appliquer les migrations sur le serveur. Exemple pour la colonne de tracking des emails :
+
+- **Colonne `responses.tracking_token`** (requise pour le tracking et l'endpoint `/api/stats`) : sur le serveur, avec le venv activé et depuis `/opt/mailpilot`, exécuter une fois :
+  ```bash
+  python3 -c "
+  import yaml
+  from sqlalchemy import create_engine, text
+  with open('config/config.yaml') as f:
+      c = yaml.safe_load(f)
+  e = create_engine(c['database']['url'])
+  with e.connect() as conn:
+      conn.execute(text('ALTER TABLE responses ADD COLUMN IF NOT EXISTS tracking_token VARCHAR(64)'))
+      conn.commit()
+  print('Colonne tracking_token ajoutée')
+  "
+  ```
+  Puis : `sudo systemctl restart mailpilot mailpilot-celery`.
+
+Voir aussi `docs/TROUBLESHOOTING.md` (section 502 Bad Gateway / mot de passe PostgreSQL, et 500 sur /api/stats) et `scripts/README.md` pour les options complètes de `deploy.sh` / `deploy.ps1` et l’installation initiale sur le serveur applicatif (Redis, PostgreSQL, OSINT, systemd).

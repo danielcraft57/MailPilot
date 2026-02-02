@@ -21,6 +21,9 @@ scripts/deploy.targets
 .dbpass
 *.dbpass
 
+# Archives de déploiement (générées par deploy.ps1 / deploy.sh)
+mailpilot-*.tar.gz
+
 # Base de données
 *.db
 *.sqlite

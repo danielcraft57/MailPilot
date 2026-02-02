@@ -30,11 +30,7 @@ if (Test-Path ".git") {
     $status = git status --porcelain
     if ($status) {
         Write-Host "[!] Attention: Des modifications non commitées détectées" -ForegroundColor Yellow
-        $continue = Read-Host "Continuer quand même? (o/N)"
-        if ($continue -ne 'o' -and $continue -ne 'O') {
-            Write-Host "[*] Déploiement annulé" -ForegroundColor Red
-            exit 1
-        }
+        Write-Host "[*] Continuation automatique..." -ForegroundColor Gray
     }
 }
 
@@ -137,65 +133,19 @@ if ($archiveName) {
     # Copier l'archive
     scp $archiveName "${User}@${Server}:${RemotePath}/"
     
-    # Se connecter et déployer
-    ssh "${User}@${Server}" @"
-cd $RemotePath
-if [ ! -d "$RemotePath" ]; then
-    sudo mkdir -p $RemotePath
-    sudo chown $User:$User $RemotePath
-fi
-
-# Sauvegarder l'ancienne version si elle existe
-if [ -d "$RemotePath/app" ]; then
-    echo "[*] Sauvegarde de l'ancienne version..."
-    sudo mv $RemotePath $RemotePath.backup.\$(date +%Y%m%d-%H%M%S)
-fi
-
-# Extraire la nouvelle version
-echo "[*] Extraction de l'archive..."
-tar xzf $archiveName -C $RemotePath
-rm $archiveName
-
-# Créer l'environnement virtuel si nécessaire
-if [ ! -d "$RemotePath/venv" ]; then
-    echo "[*] Création de l'environnement virtuel..."
-    python3 -m venv $RemotePath/venv
-fi
-
-# Installer/mettre à jour les dépendances
-echo "[*] Installation des dépendances..."
-source $RemotePath/venv/bin/activate
-pip install --upgrade pip
-pip install -r $RemotePath/requirements.txt
-
-# Initialiser la base de données si nécessaire
-echo "[*] Vérification de la base de données..."
-python3 -c "
-from pathlib import Path
-import sys
-sys.path.insert(0, '$RemotePath')
-from app.models.email import Base
-from app.models.response import Base as ResponseBase
-from sqlalchemy import create_engine
-import yaml
-
-with open('$RemotePath/config/config.yaml', 'r') as f:
-    config = yaml.safe_load(f)
-db_url = config.get('database', {}).get('url', 'sqlite:///mailpilot.db')
-engine = create_engine(db_url)
-Base.metadata.create_all(engine)
-ResponseBase.metadata.create_all(engine)
-print('Base de données initialisée')
-"
-
+    # Se connecter et déployer (commandes séparées pour éviter les problèmes CRLF)
+    $archiveBasename = Split-Path $archiveName -Leaf
+    $deployCommands = @"
+cd ${RemotePath} || exit 1
+if [ ! -d "${RemotePath}" ]; then sudo mkdir -p ${RemotePath} && sudo chown ${User}:${User} ${RemotePath}; fi
+if [ -d "${RemotePath}/app" ]; then echo "[*] Sauvegarde..."; sudo mv ${RemotePath} ${RemotePath}.backup.`$(date +%Y%m%d-%H%M%S); fi
+echo "[*] Extraction..."; tar xzf ${archiveBasename} -C ${RemotePath} && rm ${archiveBasename}
+if [ ! -d "${RemotePath}/venv" ]; then echo "[*] Création venv..."; python3 -m venv ${RemotePath}/venv; fi
+echo "[*] Installation dépendances..."; source ${RemotePath}/venv/bin/activate && pip install --upgrade pip && pip install -r ${RemotePath}/requirements.txt
+echo "[*] Vérification BDD..."; python3 -c "import sys; sys.path.insert(0, '${RemotePath}'); from app.models.email import Base; from app.models.response import Base as ResponseBase; from sqlalchemy import create_engine; import yaml; f=open('${RemotePath}/config/config.yaml'); c=yaml.safe_load(f); f.close(); e=create_engine(c.get('database',{}).get('url','sqlite:///mailpilot.db')); Base.metadata.create_all(e); ResponseBase.metadata.create_all(e); print('BDD OK')"
 echo "[*] Déploiement terminé!"
-echo ""
-echo "Pour démarrer l'application:"
-echo "  cd $RemotePath"
-echo "  source venv/bin/activate"
-echo "  celery -A celery_app worker --loglevel=info --pool=threads --concurrency=4 &"
-echo "  python app.py"
 "@
+    ssh "${User}@${Server}" $deployCommands
 } else {
     # Déploiement direct sans archive
     Write-Host "  [!] Déploiement direct (sans archive)..." -ForegroundColor Yellow

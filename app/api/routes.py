@@ -63,7 +63,7 @@ def register_routes(app: Flask, db_session_factory):
             
             # Conversations
             conv_count = db.query(Conversation).count()
-            conv_active = db.query(Conversation).join(Email).filter(Email.is_replied == True).distinct().count()
+            conv_active = db.query(func.count(func.distinct(Conversation.id))).join(Email).filter(Email.is_replied == True).scalar() or 0
             
             # Reponses en attente
             pending_count = db.query(Response).filter(Response.is_sent == False).count()

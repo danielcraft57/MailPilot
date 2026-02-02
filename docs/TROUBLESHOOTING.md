@@ -40,6 +40,14 @@ Vérifier : `sudo systemctl status mailpilot` doit afficher `active (running)`.
 
 Si `.dbpass` n'existe pas ou est vide : créer l'utilisateur PostgreSQL et le fichier avec `scripts/create-pg-user-node11.sh` sur le serveur (voir `docs/DEPLOIEMENT.md`).
 
+### 500 Internal Server Error sur GET /api/stats
+
+**Symptôme :** La page Statistiques renvoie une erreur 500 et les logs indiquent `column responses.tracking_token does not exist`.
+
+**Cause :** La base PostgreSQL en production n'a pas encore la colonne `tracking_token` dans la table `responses` (ajoutée pour le tracking des emails et les stats).
+
+**Solution :** Appliquer la migration décrite dans `docs/DEPLOIEMENT.md` (section « Migrations base de données »). Après l'`ALTER TABLE`, redémarrer : `sudo systemctl restart mailpilot mailpilot-celery`.
+
 ## Problèmes d'installation
 
 ### Erreur de compilation gevent sur Windows

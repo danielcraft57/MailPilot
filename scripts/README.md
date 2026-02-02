@@ -105,25 +105,25 @@ Déploie MailPilot sur le serveur de production.
 
 **Usage :**
 ```powershell
-.\scripts\deploy.ps1 [dev|prod] [serveur] [utilisateur] [chemin]
+.\scripts\deploy.ps1 -Environment <dev|prod> [-Server <host>] [-User <user>] [-RemotePath <chemin>]
 ```
 
 **Exemples :**
 ```powershell
-# Déploiement en production sur node15.lan
-.\scripts\deploy.ps1 prod node15.lan pi /opt/mailpilot
+# Déploiement en production (obligatoire : Server, User, RemotePath)
+.\scripts\deploy.ps1 -Environment prod -Server node11.lan -User pi -RemotePath /opt/mailpilot
 
 # Déploiement en dev
-.\scripts\deploy.ps1 dev
+.\scripts\deploy.ps1 -Environment dev
 ```
 
 **Actions :**
 - Prépare les fichiers de déploiement
-- Crée une archive
-- Déploie sur le serveur distant
-- Configure l'environnement virtuel
-- Installe les dépendances
-- Initialise la base de données
+- Crée une archive (ignorée par Git via `mailpilot-*.tar.gz` dans `.gitignore`)
+- Copie l'archive sur le serveur (SCP) puis extraction, venv et dépendances côté serveur
+- En cas de modifications non commitées, le script continue sans demander confirmation (mode non interactif)
+
+**Note :** Sur Windows, les heredocs SSH dans le script peuvent poser problème (fins de ligne, variables). En cas d'échec après la copie de l'archive, terminer à la main sur le serveur : extraction de l'archive, `pip install -r requirements.txt`, `python scripts/update-config-dbpass.py`, `sudo systemctl restart mailpilot mailpilot-celery`.
 
 #### `deploy.sh` (Linux/Mac Bash)
 
