@@ -44,7 +44,7 @@ MailPilot (node15.lan)
 ## 📁 Structure du Projet
 
 ```
-mailpilot/
+MailPilot/
 ├── app/
 │   ├── services/
 │   │   ├── imap_monitor.py        # IMAP IDLE - réception temps réel

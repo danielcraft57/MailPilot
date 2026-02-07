@@ -12,7 +12,7 @@ Vérifie l'état de l'application.
 ```json
 {
   "status": "ok",
-  "service": "mailpilot"
+  "service": "MailPilot"
 }
 ```
 

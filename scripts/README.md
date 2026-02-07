@@ -119,7 +119,7 @@ Déploie MailPilot sur le serveur de production.
 
 **Actions :**
 - Prépare les fichiers de déploiement
-- Crée une archive (ignorée par Git via `mailpilot-*.tar.gz` dans `.gitignore`)
+- Crée une archive (ignorée par Git via `MailPilot-*.tar.gz` dans `.gitignore`)
 - Copie l'archive sur le serveur (SCP) puis extraction, venv et dépendances côté serveur
 - En cas de modifications non commitées, le script continue sans demander confirmation (mode non interactif)
 

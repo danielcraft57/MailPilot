@@ -101,7 +101,7 @@ Get-ChildItem -Path $deployDir -Recurse | Where-Object {
 } | Remove-Item -Recurse -Force
 
 # Créer l'archive
-$archiveName = "mailpilot-$Environment-$(Get-Date -Format 'yyyyMMdd-HHmmss').tar.gz"
+$archiveName = "MailPilot-$Environment-$(Get-Date -Format 'yyyyMMdd-HHmmss').tar.gz"
 Write-Host "[*] Création de l'archive..." -ForegroundColor Blue
 
 # Utiliser tar si disponible (WSL ou Git Bash)

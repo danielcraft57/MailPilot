@@ -16,7 +16,7 @@ const state = {
     contacts: [],                // Liste des contacts (pour filtre direct)
 };
 
-const THEME_KEY = 'mailpilot-theme';
+const THEME_KEY = 'MailPilot-theme';
 
 function applyTheme(theme) {
     const body = document.body;

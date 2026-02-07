@@ -223,7 +223,7 @@ class MailboxSyncThread:
                                 conv = conv_service.get_or_create_conversation(data)
 
                                 # Cas particulier Envoyés:
-                                # si on a déjà créé un Email "mailpilot-xxx" depuis l'UI, on remplace son message_id
+                                # si on a déjà créé un Email "MailPilot-xxx" depuis l'UI, on remplace son message_id
                                 if normalized_folder == 'sent':
                                     from datetime import timedelta
                                     from app.utils.datetime_utils import now_paris
@@ -232,7 +232,7 @@ class MailboxSyncThread:
                                         db.query(Email)
                                         .filter(
                                             Email.conversation_id == conv.id,
-                                            Email.message_id.like('mailpilot-%'),
+                                            (Email.message_id.like('mailpilot-%') | Email.message_id.like('MailPilot-%')),
                                             Email.received_date >= cutoff,
                                         )
                                         .order_by(Email.received_date.desc())

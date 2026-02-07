@@ -95,7 +95,7 @@ find "$DEPLOY_DIR" -type f -name "*.db" -delete
 find "$DEPLOY_DIR" -type f -name "*.log" -delete
 
 # Créer l'archive
-ARCHIVE_NAME="mailpilot-$ENVIRONMENT-$(date +%Y%m%d-%H%M%S).tar.gz"
+ARCHIVE_NAME="MailPilot-$ENVIRONMENT-$(date +%Y%m%d-%H%M%S).tar.gz"
 echo "[*] Création de l'archive..."
 
 pushd "$DEPLOY_DIR" > /dev/null

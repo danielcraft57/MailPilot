@@ -95,4 +95,4 @@ Chaque section a un titre (18px, bordure basse), labels, textes d’aide et cham
 
 - **Clair** : Fond #fafafa, bordures #e5e7eb, texte #111827.
 - **Sombre** : Classe `theme-dark` sur `body` ; fonds #0f172a / #1e293b, bordures rgba(255,255,255,0.1), texte #e5e7eb.
-- Le choix est stocké dans `localStorage` (clé `mailpilot-theme`).
+- Le choix est stocké dans `localStorage` (clé `MailPilot-theme`).

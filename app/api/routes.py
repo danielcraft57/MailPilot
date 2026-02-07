@@ -43,7 +43,7 @@ def register_routes(app: Flask, db_session_factory):
     @app.route('/api/health', methods=['GET'])
     def health():
         """Endpoint de santé"""
-        return jsonify({'status': 'ok', 'service': 'mailpilot'})
+        return jsonify({'status': 'ok', 'service': 'MailPilot'})
 
     @app.route('/api/stats', methods=['GET'])
     def get_stats():
@@ -429,7 +429,7 @@ def register_routes(app: Flask, db_session_factory):
             svc = ContactService(db)
             vcf = svc.export_vcf()
             resp = FlaskResponse(vcf, mimetype='text/vcard; charset=utf-8')
-            resp.headers['Content-Disposition'] = 'attachment; filename="mailpilot-contacts.vcf"'
+            resp.headers['Content-Disposition'] = 'attachment; filename="MailPilot-contacts.vcf"'
             return resp
         finally:
             db.close()
@@ -960,7 +960,7 @@ Pouvez-vous me donner plus de détails ?"""
 
                 conversation_service = ConversationService(db)
                 now = now_paris()
-                sent_message_id = 'mailpilot-' + uuid4().hex
+                sent_message_id = 'MailPilot-' + uuid4().hex
 
                 # Pour la conversation / identité, on prend la 1ère adresse de "to"
                 # (sinon on se retrouve avec une "identité" contenant des virgules).
@@ -1092,7 +1092,7 @@ Pouvez-vous me donner plus de détails ?"""
             # Créer un Email (folder=sent) dans la conversation pour que la réponse
             # apparaisse dans l'historique avec les autres messages envoyés
             now = now_paris()
-            sent_message_id = 'mailpilot-' + uuid4().hex
+            sent_message_id = 'MailPilot-' + uuid4().hex
             sent_email = Email(
                 message_id=sent_message_id,
                 thread_id=email.thread_id or email.message_id,

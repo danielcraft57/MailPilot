@@ -22,7 +22,7 @@ scripts/deploy.targets
 *.dbpass
 
 # Archives de déploiement (générées par deploy.ps1 / deploy.sh)
-mailpilot-*.tar.gz
+MailPilot-*.tar.gz
 
 # Base de données
 *.db
